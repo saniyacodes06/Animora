@@ -1,0 +1,18 @@
+from app.core.config import get_settings
+from app.providers.llm.base import LLMProvider
+from app.providers.llm.gemini import GeminiProvider
+
+
+def get_llm_provider() -> LLMProvider:
+    """Builds the configured provider. Built per request so per-call state is never shared."""
+    settings = get_settings()
+    if settings.llm_provider == "gemini":
+        if not settings.gemini_api_key:
+            raise RuntimeError("GEMINI_API_KEY is not set in backend/.env")
+        fallbacks = [m.strip() for m in settings.gemini_fallback_models.split(",") if m.strip()]
+        return GeminiProvider(
+            api_key=settings.gemini_api_key,
+            models=[settings.gemini_model, *fallbacks],
+            timeout_seconds=settings.llm_timeout_seconds,
+        )
+    raise RuntimeError(f"Unknown LLM_PROVIDER: {settings.llm_provider!r}")
