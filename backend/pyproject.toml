@@ -12,6 +12,8 @@ dependencies = [
     "alembic>=1.13",
     "pyjwt[crypto]>=2.8",
     "google-genai>=3.6,<4",
+    "manim>=0.22,<0.23",
+    "google-cloud-storage>=2.18",
 ]
 
 [project.optional-dependencies]
