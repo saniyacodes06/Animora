@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.services import projects as project_service
+from app.services import videos as video_service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
 
@@ -64,5 +65,6 @@ def delete_project(
     db: Session = Depends(get_db),
 ):
     project = _get_owned_project(db, user, project_id)
+    video_service.remove_project_media(db, project.id)
     project_service.delete_project(db, project)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
