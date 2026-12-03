@@ -1,0 +1,92 @@
+import logging
+import shutil
+import uuid
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import get_settings
+from app.db.session import SessionLocal
+from app.models.project import Project
+from app.models.script_version import ScriptVersion
+from app.models.video_job import VideoJob
+from app.schemas.script import GeneratedScript
+from app.schemas.scene import ScenePlan
+from app.services import storage
+from app.services.render import render_plan
+from app.services.scenes import build_scene_plan
+
+logger = logging.getLogger(__name__)
+ERROR_MAX_CHARS = 500
+
+
+def create_video_job(db: Session, project: Project, script: ScriptVersion) -> VideoJob:
+    job = VideoJob(project_id=project.id, script_version_id=script.id)
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def list_video_jobs(db: Session, project_id: uuid.UUID) -> list[VideoJob]:
+    return list(
+        db.execute(
+            select(VideoJob).where(VideoJob.project_id == project_id).order_by(VideoJob.created_at.desc())
+        ).scalars()
+    )
+
+
+def remove_project_media(db: Session, project_id: uuid.UUID) -> None:
+    """Delete the MP4 folders of a project. Call before the project row is deleted, while job ids still exist."""
+    media_dir = Path(get_settings().media_dir)
+    for job in list_video_jobs(db, project_id):
+        shutil.rmtree(media_dir / str(job.id), ignore_errors=True)
+        if job.output_path:
+            storage.delete_video(job.output_path)
+
+
+def fail_interrupted_jobs(db: Session) -> int:
+    """Jobs still queued or rendering at startup were cut off by a restart. Mark them failed so they don't look busy forever."""
+    jobs = db.execute(select(VideoJob).where(VideoJob.status.in_(["queued", "rendering"]))).scalars().all()
+    for job in jobs:
+        job.status = "failed"
+        job.error = "Interrupted by a server restart. Please make the video again."
+    db.commit()
+    return len(jobs)
+
+
+def get_video_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> VideoJob | None:
+    return db.execute(
+        select(VideoJob).where(VideoJob.id == job_id, VideoJob.project_id == project_id)
+    ).scalar_one_or_none()
+
+
+def run_video_job(job_id: uuid.UUID) -> None:
+    """Runs in the background after the API responds. Opens its own session, since the request's is closed."""
+    db = SessionLocal()
+    try:
+        job = db.get(VideoJob, job_id)
+        script = db.get(ScriptVersion, job.script_version_id)
+        job.status = "rendering"
+        db.commit()
+
+        plan: ScenePlan = build_scene_plan(GeneratedScript.model_validate(script.content))
+        output_dir = Path(get_settings().media_dir) / str(job.id)
+        path = render_plan(plan, output_dir, "video")
+
+        job.output_path = storage.store_video(path, job.id)
+        if job.output_path.startswith("gs://"):
+            shutil.rmtree(output_dir, ignore_errors=True)  # the copy in GCS is the one we keep
+        job.status = "done"
+        db.commit()
+    except Exception as exc:  # any render failure is stored on the job, not raised into the request
+        logger.exception("Video job %s failed", job_id)
+        db.rollback()
+        job = db.get(VideoJob, job_id)
+        if job is not None:
+            job.status = "failed"
+            job.error = str(exc)[:ERROR_MAX_CHARS]
+            db.commit()
+    finally:
+        db.close()

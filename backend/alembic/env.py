@@ -21,6 +21,7 @@ from app.db.base import Base
 import app.models.project  # noqa: F401  (registers the projects table on Base.metadata)
 import app.models.script_version  # noqa: F401  (registers the script_versions table)
 import app.models.user  # noqa: F401  (registers the users table on Base.metadata)
+import app.models.video_job  # noqa: F401  (registers the video_jobs table)
 
 # Import model modules here so their tables register on Base.metadata.
 target_metadata = Base.metadata
