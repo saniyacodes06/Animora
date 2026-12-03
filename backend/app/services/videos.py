@@ -14,7 +14,8 @@ from app.models.video_job import VideoJob
 from app.schemas.script import GeneratedScript
 from app.schemas.scene import ScenePlan
 from app.services import storage
-from app.services.render import render_plan
+from app.services import narration
+from app.services.render import render_plan, render_template_script
 from app.services.scenes import build_scene_plan
 
 logger = logging.getLogger(__name__)
@@ -71,9 +72,15 @@ def run_video_job(job_id: uuid.UUID) -> None:
         job.status = "rendering"
         db.commit()
 
-        plan: ScenePlan = build_scene_plan(GeneratedScript.model_validate(script.content))
         output_dir = Path(get_settings().media_dir) / str(job.id)
-        path = render_plan(plan, output_dir, "video")
+        if "templateId" in script.content:  # template scripts are drawn by the Remotion renderer
+            project = db.get(Project, job.project_id)
+            audio_dir = output_dir / "audio"
+            content = narration.narrate_template_script(dict(script.content), project.language, audio_dir)
+            path = render_template_script(content, output_dir, "video", audio_dir)
+        else:
+            plan: ScenePlan = build_scene_plan(GeneratedScript.model_validate(script.content))
+            path = render_plan(plan, output_dir, "video")
 
         job.output_path = storage.store_video(path, job.id)
         if job.output_path.startswith("gs://"):

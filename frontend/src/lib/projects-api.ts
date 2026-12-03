@@ -6,6 +6,7 @@ export type ExplanationLevel = "beginner" | "intermediate" | "advanced";
 export type ProjectStatus = "draft" | "archived";
 
 export type ProjectSettings = {
+  template_id: string;
   audience: Audience;
   explanation_level: ExplanationLevel;
   duration_seconds: number;

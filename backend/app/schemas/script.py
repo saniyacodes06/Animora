@@ -29,5 +29,5 @@ class ScriptVersionRead(BaseModel):
     id: uuid.UUID
     version: int
     model: str
-    content: GeneratedScript
+    content: GeneratedScript | dict  # dict = a template script (see video_templates.validate_script)
     created_at: datetime

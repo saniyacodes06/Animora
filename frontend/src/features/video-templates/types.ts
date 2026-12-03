@@ -73,6 +73,10 @@ export type SceneContent = {
   duration: number;
   narration: string;
   slots: Record<string, string>;
+  /** Narration clip as a data URL (the renderer fills it in from the backend's audio file). */
+  audio?: string;
+  /** Start second of each narration word, aligned with the clip (set by the backend). */
+  wordStarts?: number[];
 };
 
 export type ScriptContent = {

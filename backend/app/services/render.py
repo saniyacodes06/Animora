@@ -1,4 +1,6 @@
 import threading
+import json
+import subprocess
 from pathlib import Path
 
 from manim import config
@@ -26,3 +28,30 @@ def render_plan(plan: ScenePlan, output_dir: Path, name: str) -> Path:
         scene = PlanScene(plan)
         scene.render()
         return Path(scene.renderer.file_writer.movie_file_path)
+
+
+# Repo root is four levels up from this file: backend/app/services/render.py
+RENDERER_DIR = Path(__file__).resolve().parents[3] / "renderer"
+REMOTION_TIMEOUT_SECONDS = 900
+
+
+def render_template_script(content: dict, output_dir: Path, name: str, audio_dir: Path | None = None) -> Path:
+    """Render a template script (templateId + scenes) to MP4 with the Remotion renderer."""
+    output_dir.mkdir(parents=True, exist_ok=True)
+    script_path = output_dir / f"{name}-script.json"
+    script_path.write_text(json.dumps(content), encoding="utf-8")
+    out = output_dir / f"{name}.mp4"
+    args = ["node", "render.mjs", str(script_path), str(out)]
+    if audio_dir is not None:
+        args.append(str(audio_dir))
+    result = subprocess.run(
+        args,
+        cwd=RENDERER_DIR,
+        capture_output=True,
+        text=True,
+        timeout=REMOTION_TIMEOUT_SECONDS,
+    )
+    script_path.unlink(missing_ok=True)
+    if result.returncode != 0 or not out.exists():
+        raise RuntimeError(f"Remotion render failed: {(result.stderr or result.stdout).strip()[-400:]}")
+    return out

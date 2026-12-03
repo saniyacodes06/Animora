@@ -8,6 +8,7 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import ProjectCreate, ProjectRead, ProjectUpdate
 from app.services import projects as project_service
+from app.video_templates import registry
 from app.services import videos as video_service
 
 router = APIRouter(prefix="/projects", tags=["projects"])
@@ -26,7 +27,13 @@ def create_project(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    _check_template(data.template_id)
     return project_service.create_project(db, user.id, data)
+
+
+def _check_template(template_id: str) -> None:
+    if template_id and registry.get(template_id) is None:
+        raise HTTPException(status_code=422, detail=f"Template '{template_id}' does not exist.")
 
 
 @router.get("", response_model=list[ProjectRead])

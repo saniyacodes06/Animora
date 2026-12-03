@@ -11,6 +11,8 @@ from app.providers.llm.factory import get_llm_provider
 from app.schemas.script import ScriptVersionRead
 from app.services import projects as project_service
 from app.services import scripts as script_service
+from app.services import template_scripts
+from app.video_templates import ScriptValidationError
 
 router = APIRouter(prefix="/projects/{project_id}/script", tags=["scripts"])
 
@@ -31,9 +33,15 @@ def generate(
 ):
     project = _owned_project(db, user, project_id)
     try:
+        if project.template_id:
+            return template_scripts.generate_template_script(db, provider, project)
         return script_service.generate_script(db, provider, project)
     except script_service.MissingTopicError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except template_scripts.UnknownTemplateError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ScriptValidationError as exc:
+        raise HTTPException(status_code=502, detail="The AI script did not fit the template. Please try again.") from exc
     except LLMError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 

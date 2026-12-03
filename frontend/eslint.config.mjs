@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Template pack copy kept for reference; the app uses src/features/video-templates.
+    "public/templates/**",
   ]),
 ]);
 

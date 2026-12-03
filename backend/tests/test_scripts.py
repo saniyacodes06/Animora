@@ -59,7 +59,7 @@ def new_user_headers():
 
 
 def make_project(headers, **overrides):
-    body = {"title": "RAG video", "topic": "Explain retrieval augmented generation"}
+    body = {"title": "RAG video", "topic": "Explain retrieval augmented generation", "template_id": ""}
     body.update(overrides)
     return client.post(PROJECTS, json=body, headers=headers).json()
 

@@ -1,0 +1,99 @@
+"use client";
+
+import {
+  Show,
+  SignInButton,
+  SignUpButton,
+  useClerk,
+  useUser,
+} from "@clerk/nextjs";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+
+export function SiteHeader() {
+  const pathname = usePathname();
+  const onVideos = pathname === "/videos";
+
+  return (
+    <header className="border-b border-line bg-header">
+      <nav className="mx-auto flex max-w-[1248px] flex-wrap items-center justify-between gap-4 px-6 py-4">
+        <Link
+          href="/new"
+          className="flex items-center gap-2.5 text-ink no-underline"
+        >
+          <span className="flex size-[34px] items-center justify-center rounded-[10px] bg-brand font-display text-lg text-on-brand">
+            A
+          </span>
+          <span className="text-[17px] font-bold tracking-[-0.01em]">
+            Animora
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-3 sm:gap-5">
+          <Show when="signed-out">
+            <SignInButton>
+              <button
+                type="button"
+                className="rounded-full px-4 py-2.5 text-sm font-semibold text-ink no-underline transition-colors hover:text-brand"
+              >
+                Sign in
+              </button>
+            </SignInButton>
+            <SignUpButton>
+              <button
+                type="button"
+                className="rounded-full bg-brand px-[18px] py-2.5 text-sm font-semibold text-on-brand transition-colors hover:bg-brand-dark"
+              >
+                Sign up
+              </button>
+            </SignUpButton>
+          </Show>
+          <Show when="signed-in">
+            <Link
+              href="/videos"
+              aria-current={onVideos ? "page" : undefined}
+              className={`text-sm no-underline transition-colors hover:text-brand ${
+                onVideos
+                  ? "font-semibold text-brand"
+                  : "font-medium text-muted-strong"
+              }`}
+            >
+              My videos
+            </Link>
+            <Link
+              href="/new"
+              className="flex items-center rounded-full bg-brand px-[18px] py-2.5 text-sm font-semibold text-on-brand no-underline transition-colors hover:bg-brand-dark"
+            >
+              New video
+            </Link>
+            <AccountButton />
+          </Show>
+        </div>
+      </nav>
+    </header>
+  );
+}
+
+function AccountButton() {
+  const { user } = useUser();
+  const { openUserProfile } = useClerk();
+  const name = user?.fullName || user?.primaryEmailAddress?.emailAddress || "";
+  const initials =
+    name
+      .split(/[\s@._-]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase())
+      .join("") || "?";
+
+  return (
+    <button
+      type="button"
+      aria-label="Account"
+      onClick={() => openUserProfile()}
+      className="size-10 cursor-pointer rounded-full border-2 border-line bg-blush text-sm font-bold text-brand-dark"
+    >
+      {initials}
+    </button>
+  );
+}

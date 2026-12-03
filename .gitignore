@@ -17,3 +17,6 @@ next-env.d.ts
 
 # OS
 .DS_Store
+
+# Remotion bundle cache
+renderer/.cache/

@@ -2,7 +2,7 @@
 
 import { Show, SignInButton, useAuth } from "@clerk/nextjs";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Loader2, Plus, RotateCcw } from "lucide-react";
 
 import { ScriptView } from "@/components/script-panel";
@@ -17,6 +17,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { listTemplates, type TemplateSummary } from "@/features/video-templates/api";
 import {
   createProject,
   generateScript,
@@ -86,6 +87,12 @@ function CreateForm() {
   const [duration, setDuration] = useState(90);
   const [audience, setAudience] = useState<Audience>("general");
   const [level, setLevel] = useState<ExplanationLevel>("beginner");
+  const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [templateId, setTemplateId] = useState("template1");
+
+  useEffect(() => {
+    listTemplates().then(setTemplates).catch(() => setTemplates([]));
+  }, []);
   const [phase, setPhase] = useState<Phase>({ kind: "idle" });
   // Keeps the project from the first attempt, so "Try again" never creates a duplicate.
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -105,6 +112,7 @@ function CreateForm() {
         const project = await createProject(token, {
           title: titleFromPrompt(trimmed),
           topic: trimmed,
+          template_id: templateId,
           language,
           duration_seconds: duration,
           audience,
@@ -182,6 +190,38 @@ function CreateForm() {
           </div>
         </CardContent>
       </Card>
+
+      {templates.length > 0 && (
+        <fieldset disabled={busy} className="flex flex-col gap-3">
+          <legend className="mb-3 text-[11px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            Style
+          </legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {templates.map((t) => {
+              const selected = t.id === templateId;
+              return (
+                <label
+                  key={t.id}
+                  className={`flex cursor-pointer flex-col gap-1.5 rounded-xl border p-4 transition-colors ${
+                    selected ? "border-primary bg-accent/50" : "border-border bg-surface hover:border-primary/40"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="template"
+                    value={t.id}
+                    checked={selected}
+                    onChange={() => setTemplateId(t.id)}
+                    className="sr-only"
+                  />
+                  <span className="text-sm font-semibold">{t.name}</span>
+                  <span className="text-xs leading-relaxed text-muted-foreground">{t.description}</span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       <Card className="surface gap-0 py-0 ring-0">
         <CardContent className="grid grid-cols-1 gap-6 p-6 sm:grid-cols-2 sm:p-7">

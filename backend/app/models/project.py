@@ -24,6 +24,7 @@ class Project(Base):
     language: Mapped[str] = mapped_column(String(8))
     aspect_ratio: Mapped[str] = mapped_column(String(8))
     visual_style: Mapped[str] = mapped_column(String(32))
+    template_id: Mapped[str] = mapped_column(String(64), default="template1", server_default="template1")
     status: Mapped[str] = mapped_column(String(16), default="draft", server_default="draft")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()

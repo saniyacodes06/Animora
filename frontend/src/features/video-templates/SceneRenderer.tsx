@@ -15,9 +15,11 @@ type Props = {
   width?: number;
   /** Play the enter animations. Off for thumbnails and still frames. */
   animate?: boolean;
+  /** Seconds into this scene. Set by the video renderer, which then drives captions from time, not a timer. */
+  elapsed?: number;
 };
 
-export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true }: Props) {
+export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true, elapsed }: Props) {
   const { manifest } = template;
   const def = template.scenes[scene.type];
   const { width: W, height: H } = manifest.canvas;
@@ -54,6 +56,7 @@ export function SceneRenderer({ template, scene, assetUrl, width = 360, animate 
             scene={scene}
             assetUrl={assetUrl}
             animate={animate}
+            elapsed={elapsed}
           />
         ))}
       </div>
@@ -68,6 +71,7 @@ function LayerView({
   scene,
   assetUrl,
   animate,
+  elapsed,
 }: {
   layer: Layer;
   styles: Record<string, TextStyle>;
@@ -75,6 +79,7 @@ function LayerView({
   scene: SceneContent;
   assetUrl: (p: string) => string;
   animate: boolean;
+  elapsed?: number;
 }) {
   const [x, y, w, h] = layer.box;
   const box: CSSProperties = { position: "absolute", left: x, top: y, width: w, height: h };
@@ -96,6 +101,8 @@ function LayerView({
         width={w}
         height={h}
         animate={animate}
+        elapsed={elapsed}
+        wordStarts={scene.wordStarts}
       />
     );
   } else if (layer.kind === "rect") {
@@ -158,6 +165,8 @@ function Caption({
   width,
   height,
   animate,
+  elapsed,
+  wordStarts,
 }: {
   narration: string;
   duration: number;
@@ -167,16 +176,31 @@ function Caption({
   width: number;
   height: number;
   animate: boolean;
+  elapsed?: number;
+  wordStarts?: number[];
 }) {
   const words = narration.split(/\s+/).filter(Boolean);
-  const [index, setIndex] = useState(animate ? 0 : Math.min(maxWords, words.length) - 1);
+  const [timerIndex, setIndex] = useState(animate ? 0 : Math.min(maxWords, words.length) - 1);
+  // Video renders pass the time in, so every frame is the same on every run.
+  let index = timerIndex;
+  if (elapsed !== undefined && words.length > 0) {
+    if (wordStarts?.length === words.length) {
+      // Word start times from the voice clip: the highlight follows the spoken word.
+      index = 0;
+      while (index + 1 < words.length && wordStarts[index + 1] <= elapsed) index++;
+    } else {
+      index = Math.min(words.length - 1, Math.floor((elapsed / duration) * words.length));
+    }
+  }
   useEffect(() => {
-    if (!animate || words.length === 0) return;
+    if (!animate || elapsed !== undefined || words.length === 0) return;
+    // Restart the word animation whenever the narration or timing changes.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setIndex(0);
     const step = (duration * 1000) / words.length;
     const t = setInterval(() => setIndex((i) => (i + 1 < words.length ? i + 1 : i)), step);
     return () => clearInterval(t);
-  }, [animate, duration, narration]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [animate, duration, narration, elapsed]); // eslint-disable-line react-hooks/exhaustive-deps
   if (words.length === 0) return null;
   const start = Math.floor(Math.max(0, index) / maxWords) * maxWords;
   const group = words.slice(start, start + maxWords);

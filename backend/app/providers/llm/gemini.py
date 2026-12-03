@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from collections.abc import Callable, Sequence
@@ -19,6 +20,18 @@ logger = logging.getLogger(__name__)
 ATTEMPTS_PER_MODEL = 2  # first try plus one retry for overload or timeouts
 TOTAL_BUDGET_SECONDS = 120  # hard cap so one click never waits for minutes
 RETRY_WAIT_SECONDS = 2
+
+
+def _parse_json(text: str | None) -> dict:
+    if not text:
+        raise LLMInvalidOutputError("The AI service returned an empty reply.")
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise LLMInvalidOutputError("The AI service returned a reply in an unexpected format. Please try again.") from exc
+    if not isinstance(data, dict):
+        raise LLMInvalidOutputError("The AI service returned a reply in an unexpected format. Please try again.")
+    return data
 
 
 class GeminiProvider:
@@ -52,6 +65,12 @@ class GeminiProvider:
         self._clock = clock
 
     def generate_structured(self, prompt: str, response_model: type[T]) -> T:
+        return self._call(prompt, response_model)
+
+    def generate_json(self, prompt: str, json_schema: dict) -> dict:
+        return self._call(prompt, json_schema, parse=lambda text: _parse_json(text))
+
+    def _call(self, prompt: str, schema, parse=None):
         deadline = self._clock() + TOTAL_BUDGET_SECONDS
         last_error: Exception | None = None
 
@@ -65,12 +84,13 @@ class GeminiProvider:
                         contents=prompt,
                         config=types.GenerateContentConfig(
                             response_mime_type="application/json",
-                            response_schema=response_model,
+                            response_json_schema=schema if isinstance(schema, dict) else None,
+                            response_schema=None if isinstance(schema, dict) else schema,
                         ),
                     )
                     if model != self.model:
                         logger.info("Script generated with fallback model %s", model)
-                    result = self._parse(response.text, response_model)
+                    result = parse(response.text) if parse else self._parse(response.text, schema)
                     self.last_model_used = model
                     return result
                 except LLMInvalidOutputError:

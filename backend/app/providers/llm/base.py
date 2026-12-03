@@ -41,3 +41,7 @@ class LLMProvider(Protocol):
     def generate_structured(self, prompt: str, response_model: type[T]) -> T:
         """Return a validated instance of response_model, or raise an LLMError subclass."""
         ...
+
+    def generate_json(self, prompt: str, json_schema: dict) -> dict:
+        """Return the raw JSON object the model wrote for json_schema, or raise an LLMError subclass."""
+        ...
