@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # Used in order if the main model is overloaded or unavailable. Comma-separated.
     gemini_fallback_models: str = "gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
     llm_timeout_seconds: int = 45
+    # Where rendered MP4 files are written. Git-ignored; use object storage in production.
+    media_dir: str = "media"
+    # GCS bucket for finished MP4s. Empty means keep files locally (tests and offline dev).
+    gcs_bucket: str = ""
 
     @property
     def cors_origins(self) -> list[str]:
