@@ -98,3 +98,41 @@ Not implemented.
 
 ## Open product decisions (from PRD section 16)
 Not yet decided: export formats, languages, URL ingestion at launch, public web research, maximum duration and resolution, hosting region and retention, budget. None block Slice 1.
+
+### S6 — UI polish (existing screens)
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| Project rows show language names and an "Archived" badge, with hover state | Implemented, Partially tested | Lint, type check, build pass; signed-out screen checked in headless Chrome. Signed-in list needs a manual check |
+| Form inputs have visible focus rings; create form stacks on phones | Implemented, Partially tested | Build passes; desktop screenshot OK; phone layout not confirmed visually |
+| Page padding smaller on phones | Implemented, Partially tested | Build passes; phone screenshot fits the screen |
+| Shared design system (shadcn/ui), dark mode, full accessibility audit | Not implemented | Not needed for current screens; revisit before launch |
+
+### S7 — Simple create flow
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| Home page: sign in, then "Create a video" (developer status panels removed) | Implemented, Partially tested | Build passes; signed-out home checked in headless Chrome. Signed-in view needs a manual check |
+| `/create` page: one prompt box, language, length, audience and level, one button | Implemented, Partially tested | Build passes; signed-out view checked. Signed-in form needs a manual check |
+| Title made automatically from the prompt (max 60 characters) | Implemented, Tested | Frontend helper; backend title limit (120) unchanged |
+| Project and script created in one click; retry reuses the same project | Implemented, Partially tested | Logic in `create-video.tsx`; live run needs a manual check |
+| Script shown on the same page, with "Open project" and "Create another video" | Implemented, Partially tested | Shares `ScriptView` with the project page |
+| Aspect ratio and visual style choices | Not implemented | Backend only allows one value each (16:9, clean) |
+| Video output (rendering, narration, MP4) | Not implemented | Planned as M2 and M3 |
+| Light theme forced (dark-mode system setting made text unreadable) | Implemented, Tested | Dark-mode block removed from `globals.css` |
+| Unused `CurrentUser` component removed | Implemented | No remaining imports |
+| `fetchHealth` and `fetchMe` helpers in `api.ts` no longer used | Not cleaned up | Kept to avoid scope creep; remove later |
+
+### S8 — Visual redesign (shadcn/ui, colourful, simple)
+
+| Item | Status | Evidence |
+|------|--------|----------|
+| shadcn/ui set up (Base UI); Button, Card, Input, Textarea, Label, Select, Badge, Separator, Skeleton | Implemented, Tested | Lint, type check and build pass |
+| One light colourful theme, brand gradient, dark mode removed | Implemented, Partially tested | Home page checked in headless Chrome; Next.js dark error style pinned in `globals.css` |
+| Shared header with sign-in and navigation | Implemented, Partially tested | Signed-out header checked; signed-in header needs a manual check |
+| Home: hero, "Create a video", three step cards | Implemented, Partially tested | Signed-out view checked in headless Chrome |
+| Create screen: prompt card, four option selectors, one button, script result | Implemented, Partially tested | Signed-out view checked; signed-in form needs a manual check |
+| Projects list as cards, empty state, loading skeletons | Implemented, Partially tested | Build passes; signed-in list needs a manual check |
+| Project detail: title edit, badges, script cards, archive and delete | Implemented, Partially tested | Build passes; signed-in view needs a manual check |
+| Old standalone create form removed (replaced by `/create`) | Implemented | File deleted; no imports remain |
+| Phone layout | Not confirmed | Headless screenshots at phone width are cropped; check on a real phone |
