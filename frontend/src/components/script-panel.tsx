@@ -1,8 +1,11 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
+import { RefreshCw, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { generateScript, getLatestScript, type Script } from "@/lib/projects-api";
 
 type State =
@@ -49,69 +52,88 @@ export function ScriptPanel({ projectId, hasTopic }: { projectId: string; hasTop
     }
   }
 
+  const hasScript = state.kind === "loaded" && !!state.script;
+
   return (
-    <section className="flex flex-col gap-4 rounded-lg border border-zinc-200 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="font-medium">Script</h2>
-        <button
-          type="button"
+    <Card className="surface gap-0 py-0 ring-0">
+      <CardHeader className="flex flex-row items-start justify-between gap-4 border-b border-border px-6 py-5 sm:px-7">
+        <div className="flex flex-col gap-1">
+          <CardTitle className="text-base font-semibold">Script</CardTitle>
+          <CardDescription>Narration and on-screen points, section by section.</CardDescription>
+        </div>
+        <Button
+          size="sm"
           onClick={handleGenerate}
           disabled={generating || !hasTopic}
-          className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+          className="shrink-0 rounded-full px-4"
         >
-          {generating ? "Generating…" : state.kind === "loaded" && state.script ? "Regenerate" : "Generate script"}
-        </button>
+          {hasScript ? <RefreshCw /> : <Sparkles />}
+          {generating ? "Generating…" : hasScript ? "Regenerate" : "Generate script"}
+        </Button>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-6 p-6 sm:p-7">
+        {!hasTopic && (
+          <p className="text-sm text-muted-foreground">Add a topic to this project to generate a script.</p>
+        )}
+        {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+
+        {state.kind === "loading" && <p className="text-sm text-muted-foreground">Loading script…</p>}
+
+        {state.kind === "error" && (
+          <div className="flex flex-col items-start gap-3">
+            <p className="text-sm text-destructive">Could not load the script: {state.message}</p>
+            <Button variant="outline" size="sm" className="rounded-full px-4" onClick={load}>
+              Retry
+            </Button>
+          </div>
+        )}
+
+        {state.kind === "loaded" && !state.script && !generating && (
+          <p className="text-sm text-muted-foreground">No script yet. Generate one to see the scenes here.</p>
+        )}
+
+        {state.kind === "loaded" && state.script && <ScriptView script={state.script} />}
+      </CardContent>
+    </Card>
+  );
+}
+
+// Shows one saved script version as a timeline. Shared by the project page and the create page.
+export function ScriptView({ script }: { script: Script }) {
+  const sections = script.content.sections;
+  return (
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-2">
+        <p className="eyebrow">
+          Version {script.version} · {script.model}
+        </p>
+        <h3 className="text-2xl font-semibold tracking-tight sm:text-3xl">{script.content.title}</h3>
       </div>
-
-      {!hasTopic && (
-        <p className="text-sm text-zinc-600">Add a topic or prompt to this project to generate a script.</p>
-      )}
-      {actionError && <p className="text-red-700">{actionError}</p>}
-
-      {state.kind === "loading" && <p className="text-zinc-600">Loading script…</p>}
-
-      {state.kind === "error" && (
-        <div className="flex flex-col items-start gap-2">
-          <p className="text-red-700">Could not load the script: {state.message}</p>
-          <button
-            type="button"
-            onClick={load}
-            className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 hover:bg-zinc-100"
-          >
-            Retry
-          </button>
-        </div>
-      )}
-
-      {state.kind === "loaded" && !state.script && !generating && (
-        <p className="text-zinc-600">No script yet.</p>
-      )}
-
-      {state.kind === "loaded" && state.script && (
-        <div className="flex flex-col gap-4">
-          <p className="text-sm text-zinc-500">
-            Version {state.script.version} · {state.script.model}
-          </p>
-          <h3 className="text-lg font-semibold">{state.script.content.title}</h3>
-          <ol className="flex flex-col gap-4">
-            {state.script.content.sections.map((section, index) => (
-              <li key={index} className="flex flex-col gap-1">
-                <p className="font-medium">
-                  {index + 1}. {section.title}
-                </p>
-                <p className="text-zinc-700">{section.narration}</p>
-                {section.on_screen_points.length > 0 && (
-                  <ul className="list-disc pl-6 text-sm text-zinc-500">
-                    {section.on_screen_points.map((point, i) => (
-                      <li key={i}>{point}</li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
-    </section>
+      <ol className="flex flex-col">
+        {sections.map((section, index) => (
+          <li key={index} className="relative grid grid-cols-[2.25rem_1fr] gap-5 pb-10 last:pb-0">
+            {index < sections.length - 1 && (
+              <span aria-hidden className="absolute left-[1.0625rem] top-9 bottom-0 w-px bg-border" />
+            )}
+            <span className="relative flex size-9 items-center justify-center rounded-full border border-primary/25 bg-surface font-mono text-xs font-medium text-primary">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <div className="flex min-w-0 flex-col gap-2.5 pt-1.5">
+              <p className="font-semibold tracking-tight">{section.title}</p>
+              <p className="text-[15px] leading-relaxed text-muted-foreground">{section.narration}</p>
+              {section.on_screen_points.length > 0 && (
+                <ul className="mt-1 flex flex-wrap gap-2">
+                  {section.on_screen_points.map((point, i) => (
+                    <li key={i} className="rounded-md border border-border bg-background px-2.5 py-1 text-xs text-foreground/80">
+                      {point}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

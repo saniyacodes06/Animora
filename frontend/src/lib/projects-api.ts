@@ -145,3 +145,32 @@ export async function getLatestScript(token: string, projectId: string): Promise
     throw error;
   }
 }
+
+export type VideoStatus = "queued" | "rendering" | "done" | "failed";
+
+export type VideoJob = {
+  id: string;
+  project_id: string;
+  status: VideoStatus;
+  error: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export function createVideo(token: string, projectId: string): Promise<VideoJob> {
+  return request<VideoJob>(`/projects/${projectId}/videos`, token, { method: "POST" });
+}
+
+export function getVideo(token: string, projectId: string, jobId: string): Promise<VideoJob> {
+  return request<VideoJob>(`/projects/${projectId}/videos/${jobId}`, token);
+}
+
+// The file endpoint needs the auth header, which a plain <video src> cannot send, so fetch it as a blob.
+export async function downloadVideo(token: string, projectId: string, jobId: string): Promise<string> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/projects/${projectId}/videos/${jobId}/file`, {
+    headers: { Authorization: `Bearer ${token}` },
+    cache: "no-store",
+  });
+  if (!response.ok) throw new ApiError(`Request failed (HTTP ${response.status})`, response.status);
+  return URL.createObjectURL(await response.blob());
+}

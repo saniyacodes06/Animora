@@ -4,11 +4,19 @@ import { useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { Archive, ArchiveRestore, ArrowLeft, Trash2 } from "lucide-react";
 
 import { ScriptPanel } from "@/components/script-panel";
+import { VideoPanel } from "@/components/video-panel";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   deleteProject,
   getProject,
+  LANGUAGE_OPTIONS,
   updateProject,
   type Project,
 } from "@/lib/projects-api";
@@ -84,105 +92,125 @@ export function ProjectDetail() {
   }
 
   async function handleDelete() {
-    if (!window.confirm("Delete this project permanently? This cannot be undone.")) return;
+    if (!window.confirm("Delete this video permanently? This cannot be undone.")) return;
     await runAction(async (token) => {
       await deleteProject(token, projectId);
       router.push("/projects");
     });
   }
 
-  if (!isLoaded) return <p className="text-zinc-600">Loading…</p>;
-  if (!isSignedIn) return <p className="text-zinc-600">Sign in to view this project.</p>;
+  if (!isLoaded || (isSignedIn && state.kind === "loading")) {
+    return (
+      <div className="flex flex-col gap-5">
+        <Skeleton className="h-9 w-2/3" />
+        <Skeleton className="h-4 w-1/3" />
+        <Skeleton className="h-64 rounded-2xl" />
+      </div>
+    );
+  }
 
-  if (state.kind === "loading") return <p className="text-zinc-600">Loading project…</p>;
+  if (!isSignedIn) {
+    return <p className="text-muted-foreground">Sign in to view this video.</p>;
+  }
 
   if (state.kind === "not_found") {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-zinc-700">This project does not exist or you don&apos;t have access to it.</p>
-        <Link href="/projects" className="underline">Back to projects</Link>
+      <div className="surface flex flex-col items-start gap-5 p-8">
+        <p className="text-muted-foreground">This video does not exist or you don&apos;t have access to it.</p>
+        <Button variant="outline" className="rounded-full px-5" render={<Link href="/projects" />}>
+          Back to my videos
+        </Button>
       </div>
     );
   }
 
   if (state.kind === "error") {
     return (
-      <div className="flex flex-col items-start gap-3">
-        <p className="text-red-700">Could not load project: {state.message}</p>
-        <button
-          type="button"
-          onClick={load}
-          className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 hover:bg-zinc-100"
-        >
-          Retry
-        </button>
+      <div className="rounded-xl border border-destructive/25 bg-destructive/5 px-5 py-4">
+        <p className="text-sm text-destructive">Could not load this video: {state.message}</p>
+        <Button variant="outline" size="sm" className="mt-3 rounded-full px-4" onClick={load}>
+          Try again
+        </Button>
       </div>
     );
   }
 
+  if (state.kind !== "loaded") return null;
+
   const { project } = state;
   const isArchived = project.status === "archived";
+  const languageLabel =
+    LANGUAGE_OPTIONS.find((o) => o.value === project.language)?.label ?? project.language;
 
   return (
-    <div className="flex flex-col gap-6">
-      <form onSubmit={handleRename} className="flex flex-col gap-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">Title</span>
-          <div className="flex gap-2">
-            <input
+    <div className="flex flex-col gap-10">
+      <div className="flex flex-col gap-5">
+        <Link
+          href="/projects"
+          className="inline-flex w-fit items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
+        >
+          <ArrowLeft className="size-4" /> My videos
+        </Link>
+
+        <form onSubmit={handleRename} className="flex flex-col gap-3">
+          <Label htmlFor="title" className="sr-only">
+            Video title
+          </Label>
+          <div className="flex items-center gap-3">
+            <Input
+              id="title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               maxLength={140}
-              className="flex-1 rounded-md border border-zinc-300 px-3 py-2"
+              className="h-auto border-0 bg-transparent px-0 py-0 text-2xl font-semibold tracking-tight shadow-none focus-visible:ring-0 sm:text-3xl"
             />
-            <button
+            <Button
               type="submit"
+              variant="outline"
+              size="sm"
+              className="shrink-0 rounded-full px-4"
               disabled={busy || !title.trim() || title.trim() === project.title}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 disabled:opacity-50"
             >
               Save
-            </button>
+            </Button>
           </div>
-        </label>
-      </form>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-muted-foreground">
+            <span>{project.duration_seconds} seconds</span>
+            <span aria-hidden>·</span>
+            <span>{languageLabel}</span>
+            <span aria-hidden>·</span>
+            <span>{project.aspect_ratio}</span>
+            {isArchived && <Badge variant="outline" className="ml-1">Archived</Badge>}
+          </div>
+        </form>
+      </div>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-        <dt className="text-zinc-500">Status</dt>
-        <dd>{project.status}</dd>
-        <dt className="text-zinc-500">Language</dt>
-        <dd>{project.language.toUpperCase()}</dd>
-        <dt className="text-zinc-500">Duration</dt>
-        <dd>{project.duration_seconds} seconds</dd>
-        <dt className="text-zinc-500">Aspect ratio</dt>
-        <dd>{project.aspect_ratio}</dd>
-        <dt className="text-zinc-500">Topic</dt>
-        <dd className="whitespace-pre-wrap">{project.topic || "—"}</dd>
-      </dl>
+      {project.topic && (
+        <blockquote className="border-l-2 border-primary/60 pl-5 text-[15px] leading-relaxed whitespace-pre-wrap text-muted-foreground">
+          {project.topic}
+        </blockquote>
+      )}
 
       <ScriptPanel projectId={project.id} hasTopic={project.topic.trim().length > 0} />
 
-      {actionError && <p className="text-red-700">{actionError}</p>}
+      <VideoPanel projectId={project.id} />
 
-      <div className="flex flex-wrap gap-3">
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() => handleToggleArchive(project)}
-          className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 hover:bg-zinc-100 disabled:opacity-50"
-        >
+      {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-6">
+        <Button variant="outline" className="rounded-full px-5" disabled={busy} onClick={() => handleToggleArchive(project)}>
+          {isArchived ? <ArchiveRestore /> : <Archive />}
           {isArchived ? "Restore" : "Archive"}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="ghost"
+          className="rounded-full px-5 text-muted-foreground hover:text-destructive"
           disabled={busy}
           onClick={handleDelete}
-          className="rounded-md border border-red-300 px-3 py-1.5 text-sm text-red-700 hover:bg-red-50 disabled:opacity-50"
         >
-          Delete
-        </button>
+          <Trash2 /> Delete video
+        </Button>
       </div>
-
-      <Link href="/projects" className="text-sm underline">Back to projects</Link>
     </div>
   );
 }

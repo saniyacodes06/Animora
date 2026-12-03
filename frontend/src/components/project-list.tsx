@@ -3,9 +3,12 @@
 import { Show, SignInButton, useAuth } from "@clerk/nextjs";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { ArrowRight, Film, Plus } from "lucide-react";
 
-import { ProjectCreateForm } from "@/components/project-create-form";
-import { listProjects, type Project } from "@/lib/projects-api";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { LANGUAGE_OPTIONS, listProjects, type Project } from "@/lib/projects-api";
 
 type State =
   | { kind: "loading" }
@@ -16,15 +19,10 @@ export function ProjectList() {
   return (
     <>
       <Show when="signed-out">
-        <div className="flex flex-col items-start gap-3">
-          <p className="text-zinc-600">Sign in to see your projects.</p>
+        <div className="surface flex flex-col items-start gap-5 p-8">
+          <p className="text-muted-foreground">Sign in to see your videos.</p>
           <SignInButton>
-            <button
-              type="button"
-              className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 hover:bg-zinc-100"
-            >
-              Sign in
-            </button>
+            <Button className="rounded-full px-6">Sign in</Button>
           </SignInButton>
         </div>
       </Show>
@@ -47,10 +45,7 @@ function SignedInProjects() {
       if (!token) throw new Error("Your session has expired. Please sign in again.");
       setState({ kind: "loaded", projects: await listProjects(token, showArchived) });
     } catch (error) {
-      setState({
-        kind: "error",
-        message: error instanceof Error ? error.message : "Unknown error",
-      });
+      setState({ kind: "error", message: error instanceof Error ? error.message : "Unknown error" });
     }
   }, [getToken, showArchived]);
 
@@ -61,60 +56,78 @@ function SignedInProjects() {
   }, [load]);
 
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-3">
-        <h2 className="font-medium">New project</h2>
-        <ProjectCreateForm onCreated={load} />
-      </section>
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-muted-foreground">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={showArchived}
+            onChange={(e) => setShowArchived(e.target.checked)}
+          />
+          Show archived
+        </label>
+        <Button className="rounded-full px-4" render={<Link href="/create" />}>
+          <Plus /> New video
+        </Button>
+      </div>
 
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="font-medium">Your projects</h2>
-          <label className="flex items-center gap-2 text-sm text-zinc-600">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-            />
-            Show archived
-          </label>
+      {state.kind === "loading" && (
+        <div className="flex flex-col gap-3">
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} className="h-[72px] rounded-xl" />
+          ))}
         </div>
+      )}
 
-        {state.kind === "loading" && <p className="text-zinc-600">Loading projects…</p>}
+      {state.kind === "error" && (
+        <div className="rounded-xl border border-destructive/25 bg-destructive/5 px-5 py-4">
+          <p className="text-sm text-destructive">Could not load your videos: {state.message}</p>
+          <Button variant="outline" size="sm" className="mt-3 rounded-full px-4" onClick={load}>
+            Try again
+          </Button>
+        </div>
+      )}
 
-        {state.kind === "error" && (
-          <div className="flex flex-col items-start gap-3">
-            <p className="text-red-700">Could not load projects: {state.message}</p>
-            <button
-              type="button"
-              onClick={load}
-              className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-sm text-zinc-900 hover:bg-zinc-100"
-            >
-              Retry
-            </button>
+      {state.kind === "loaded" && state.projects.length === 0 && (
+        <div className="flex flex-col items-center gap-5 rounded-2xl border border-dashed border-input px-8 py-16 text-center">
+          <span className="flex size-12 items-center justify-center rounded-full bg-accent text-accent-foreground">
+            <Film className="size-5" />
+          </span>
+          <div className="flex flex-col gap-1.5">
+            <p className="font-semibold tracking-tight">No videos yet</p>
+            <p className="text-sm text-muted-foreground">Describe your first idea and start from there.</p>
           </div>
-        )}
+          <Button className="rounded-full px-5" render={<Link href="/create" />}>
+            Create your first video
+          </Button>
+        </div>
+      )}
 
-        {state.kind === "loaded" && state.projects.length === 0 && (
-          <p className="text-zinc-600">No projects yet. Create your first one above.</p>
-        )}
-
-        {state.kind === "loaded" && state.projects.length > 0 && (
-          <ul className="flex flex-col divide-y divide-zinc-200 rounded-lg border border-zinc-200">
-            {state.projects.map((project) => (
-              <li key={project.id} className="flex items-center justify-between p-3">
-                <Link href={`/projects/${project.id}`} className="font-medium hover:underline">
-                  {project.title}
-                </Link>
-                <span className="text-sm text-zinc-500">
-                  {project.status === "archived" && "Archived · "}
-                  {project.duration_seconds}s · {project.language.toUpperCase()}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+      {state.kind === "loaded" && state.projects.length > 0 && (
+        <ul className="surface divide-y divide-border overflow-hidden">
+          {state.projects.map((project) => (
+            <li key={project.id}>
+              <Link
+                href={`/projects/${project.id}`}
+                className="group flex items-center justify-between gap-4 px-5 py-4 transition-colors hover:bg-accent/40 sm:px-6"
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <p className="truncate font-medium tracking-tight">{project.title}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {project.duration_seconds} seconds ·{" "}
+                    {LANGUAGE_OPTIONS.find((o) => o.value === project.language)?.label ?? project.language}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  {project.status === "archived" && <Badge variant="outline">Archived</Badge>}
+                  <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" />
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }
