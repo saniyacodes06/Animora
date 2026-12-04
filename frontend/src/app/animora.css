@@ -1,9 +1,4 @@
-/*
-  Animora design tokens (Tailwind v4).
-  Add this line to src/app/globals.css, right after `@import "tailwindcss";`:
-    @import "./animora.css";
-  Then classes like bg-brand, text-ink, border-line, font-display, animate-float-a work.
-*/
+/* Animora design tokens (Tailwind v4): bg-brand, text-ink, border-line, animate-float-a ... */
 
 @theme {
   /* reds */
@@ -29,10 +24,10 @@
   --color-muted: #6E5250;
   --color-muted-strong: #5E4341;
 
-  /* fonts come from next/font in the (studio) layout */
-  --font-body: var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-display: var(--font-anton), "Anton", Impact, sans-serif;
-  --font-script: var(--font-allura), "Allura", cursive;
+  /* one font everywhere: Poppins, loaded by next/font in the root layout */
+  --font-body: var(--font-poppins), system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-sans: var(--font-body);
+  --font-mono: var(--font-body);
 
   --animate-spin-fast: turn 0.9s linear infinite;
   --animate-spin-slow: turn 9s linear infinite;

@@ -62,8 +62,8 @@ export function MyVideos() {
     <main className="mx-auto flex max-w-[1248px] flex-col gap-7 px-6 pt-10 pb-20">
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="flex flex-col gap-0.5">
-          <span className="ml-1 font-script text-5xl leading-none text-brand">My</span>
-          <h1 className="m-0 font-display text-[88px] leading-[0.95] font-normal text-brand uppercase max-sm:text-6xl">Videos</h1>
+          <span className="ml-1 font-medium italic text-4xl leading-none text-brand">My</span>
+          <h1 className="m-0 font-extrabold tracking-tight text-[64px] leading-[0.95] text-brand uppercase max-sm:text-5xl">Videos</h1>
           <p className="mt-2.5 mb-0 text-[15px] text-muted">Every idea you have turned into a script, in one place.</p>
         </div>
         <div className="flex flex-wrap items-center gap-3">
@@ -112,7 +112,7 @@ export function MyVideos() {
 
       {videos && shown.length === 0 && (
         <div className="flex flex-col items-center gap-2.5 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
-          <span className="font-script text-[40px] leading-none text-brand">Nothing here yet</span>
+          <span className="font-medium italic text-[30px] leading-none text-brand">Nothing here yet</span>
           <span className="text-sm text-muted">
             {filter === "Archived"
               ? "Archived videos will show up here."
@@ -147,7 +147,7 @@ function VideoCard({ video, red }: { video: Video; red: boolean }) {
       className="flex flex-col overflow-hidden rounded-[22px] border border-line bg-card text-ink no-underline transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-[0_16px_36px_rgba(122,12,16,.14)]"
     >
       <div className={`relative flex aspect-[16/10] items-center justify-center overflow-hidden ${red ? "bg-brand" : "bg-blush"}`}>
-        <span className={`font-display text-[120px] leading-none opacity-95 ${red ? "text-on-brand" : "text-brand"}`}>{initial}</span>
+        <span className={`font-extrabold tracking-tight text-[96px] leading-none opacity-95 ${red ? "text-on-brand" : "text-brand"}`}>{initial}</span>
         <span className={`absolute -right-[30px] -bottom-[30px] size-[110px] rounded-full opacity-90 ${red ? "bg-brand-dark" : "bg-brand"}`} />
         <span
           className={`absolute top-3 left-3 rounded-full px-2.5 py-1.5 text-xs font-bold ${

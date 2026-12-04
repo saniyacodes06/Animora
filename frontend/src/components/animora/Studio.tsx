@@ -15,7 +15,7 @@ import {
 import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
 import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
-import { VideoPanel } from "@/components/video-panel";
+import { VideoPanel } from "./VideoPanel";
 import { PronunciationList } from "./PronunciationList";
 import { SceneEditor } from "./SceneEditor";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
@@ -135,8 +135,8 @@ export function Studio() {
           <Link href="/videos" className="flex items-center gap-1.5 text-[13px] font-semibold text-brand no-underline hover:text-brand-dark">
             <ArrowIcon dir="left" size={14} /> My videos
           </Link>
-          <span className="mt-2 font-script text-[44px] leading-none text-brand">{phaseWord}</span>
-          <h1 className="m-0 font-display text-[72px] leading-[0.95] font-normal break-words text-brand uppercase max-sm:text-5xl">
+          <span className="mt-2 font-medium italic text-[34px] leading-none text-brand">{phaseWord}</span>
+          <h1 className="m-0 font-extrabold tracking-tight text-[52px] leading-[0.95] break-words text-brand uppercase max-sm:text-4xl">
             {project?.title ?? (phase === "loading" ? " " : "Untitled")}
           </h1>
           <p className="mt-2 mb-0 text-sm text-muted">{settingsLine(project?.settings)}</p>
@@ -193,7 +193,7 @@ export function Studio() {
 
       {phase === "empty" && !error && (
         <div className="flex flex-col items-center gap-3 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
-          <span className="font-script text-[40px] leading-none text-brand">No scenes yet</span>
+          <span className="font-medium italic text-[30px] leading-none text-brand">No scenes yet</span>
           <span className="text-sm text-muted">Generate a script and Animora splits it into scenes.</span>
           <button type="button" onClick={generate}
             className="mt-2 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand hover:bg-brand-dark">
@@ -207,7 +207,7 @@ export function Studio() {
           {/* Scene list */}
           <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-2.5">
             <div className="flex items-baseline justify-between">
-              <h2 className="m-0 font-display text-[30px] font-normal text-brand uppercase">Scenes</h2>
+              <h2 className="m-0 font-extrabold tracking-tight text-[24px] text-brand uppercase">Scenes</h2>
               <span className="text-[13px] text-muted">
                 {ready ? `${scenes.length} of ${scenes.length} ready` : `0 of ~${placeholderCount} ready`}
               </span>
@@ -257,7 +257,7 @@ export function Studio() {
 
             <div className="flex flex-col gap-2.5 rounded-[20px] border border-line bg-card px-6 py-[22px]">
               <div className="flex items-baseline gap-2">
-                <span className="font-script text-[30px] leading-none text-brand">Narration</span>
+                <span className="font-medium italic text-[24px] leading-none text-brand">Narration</span>
                 {ready && cur && (
                   <span className="text-xs text-muted">
                     Scene {String(selected + 1).padStart(2, "0")} · {formatTime(cur.start)}–{formatTime(cur.end)}
@@ -319,7 +319,7 @@ function SceneRow({ index, scene, selected, onSelect }: { index: number; scene: 
         selected ? "border-brand bg-blush-pale" : "border-line bg-card"
       }`}
     >
-      <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-brand font-display text-lg text-on-brand">
+      <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-brand font-extrabold tracking-tight text-lg text-on-brand">
         {String(index + 1).padStart(2, "0")}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-[3px] text-left">
@@ -336,7 +336,7 @@ function SceneRow({ index, scene, selected, onSelect }: { index: number; scene: 
 function PlaceholderRow({ index, active }: { index: number; active: boolean }) {
   return (
     <div className={`flex min-h-16 w-full items-center gap-3.5 rounded-2xl border-[1.5px] border-line bg-card px-4 py-3.5 ${active ? "" : "opacity-70"}`}>
-      <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-blush-soft font-display text-lg text-brand-dark">
+      <span className="flex size-10 flex-none items-center justify-center rounded-xl bg-blush-soft font-extrabold tracking-tight text-lg text-brand-dark">
         {String(index + 1).padStart(2, "0")}
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -369,7 +369,7 @@ function SceneVisual({ variant, label }: { variant: number; label: string }) {
       <div className="absolute inset-0 flex items-center justify-center">
         <div className="relative flex size-[300px] items-center justify-center max-sm:scale-75">
           <div className="absolute size-60 animate-spin-slower rounded-full border-2 border-dashed border-on-brand/45" />
-          <div className={`flex size-24 animate-pulse-slow items-center justify-center rounded-3xl bg-on-brand font-display text-brand ${fit}`}>
+          <div className={`flex size-24 animate-pulse-slow items-center justify-center rounded-3xl bg-on-brand font-extrabold tracking-tight text-brand ${fit}`}>
             {label}
           </div>
           <div className="absolute size-11 animate-orbit rounded-xl bg-brand-dark" />
@@ -392,7 +392,7 @@ function SceneVisual({ variant, label }: { variant: number; label: string }) {
             <div key={i} className={`absolute top-0 left-1/2 -ml-2.5 size-5 animate-slide rounded-md ${c}`} style={{ animationDelay: `${i * 0.6}s` }} />
           ))}
         </div>
-        <div className={`flex size-[110px] animate-pulse-quick items-center justify-center rounded-full border-[3px] border-on-brand bg-brand-dark font-display ${fit}`}>
+        <div className={`flex size-[110px] animate-pulse-quick items-center justify-center rounded-full border-[3px] border-on-brand bg-brand-dark font-extrabold tracking-tight ${fit}`}>
           {label}
         </div>
       </div>

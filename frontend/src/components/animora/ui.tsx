@@ -16,10 +16,10 @@ export function DuoHeading({
 }) {
   return (
     <div className="flex items-baseline gap-2.5">
-      <span className={`font-script leading-none text-brand ${size === "md" ? "text-[40px]" : "text-[30px]"}`}>{script}</span>
+      <span className={`font-medium italic leading-none text-brand ${size === "md" ? "text-[30px]" : "text-[24px]"}`}>{script}</span>
       <Tag
-        className={`m-0 font-display font-normal uppercase tracking-[0.01em] text-brand ${
-          size === "md" ? "text-[44px]" : "text-[30px]"
+        className={`m-0 font-extrabold tracking-tight uppercase text-brand ${
+          size === "md" ? "text-[34px]" : "text-[24px]"
         }`}
       >
         {title}

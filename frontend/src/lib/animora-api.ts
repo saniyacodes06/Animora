@@ -99,6 +99,12 @@ export type TextCheck = {
 export type PolishSuggestion = { scene: number; before: string; after: string; why: string };
 
 /** A term and how the voice says it. source: who decided (the user, the language lexicon, the AI, or spelled out). */
+export type VideoJob = {
+  id: string;
+  status: "queued" | "rendering" | "done" | "failed";
+  error: string | null;
+};
+
 export type PronunciationRow = { term: string; spoken: string; source: "you" | "lexicon" | "ai" | "spelled" };
 
 export function useAnimoraApi() {
@@ -217,6 +223,20 @@ export function useAnimoraApi() {
           body: JSON.stringify({ spoken }),
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't play the preview.");
+        return URL.createObjectURL(await res.blob());
+      },
+      makeVideo: (id: string) => request<VideoJob>(`/projects/${encodeURIComponent(id)}/videos`, { method: "POST" }),
+      getVideo: (id: string, jobId: string) =>
+        request<VideoJob>(`/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}`),
+      /** The MP4 as an object URL: a plain <video src> can't send the auth header. */
+      videoFile: async (id: string, jobId: string) => {
+        const token = await tokenRef.current();
+        if (!token) throw new ApiError(401, "Please sign in to continue.");
+        const res = await fetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/file`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        });
+        if (!res.ok) throw new ApiError(res.status, "Couldn't load the video.");
         return URL.createObjectURL(await res.blob());
       },
       generateScript: (id: string) =>

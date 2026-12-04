@@ -1,99 +1,21 @@
 @import "tailwindcss";
 @import "./animora.css";
-@import "tw-animate-css";
-@import "shadcn/tailwind.css";
-
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --color-surface: var(--surface);
-  --font-sans: var(--font-poppins);
-  --font-mono: var(--font-geist-mono);
-  --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
-  --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
-  --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-accent: var(--accent);
-  --color-accent-foreground: var(--accent-foreground);
-  --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-}
-
-/* Palette sampled from the reference design (maroon #6F0303, red #B12727, cream #F9F3ED).
-   Everything else is a warm neutral derived from those three. */
-:root {
-  --background: #F9F3ED;
-  --surface: #FFFCF9;
-  --foreground: #2A0D0D;
-  --card: #FFFCF9;
-  --card-foreground: #2A0D0D;
-  --popover: #FFFCF9;
-  --popover-foreground: #2A0D0D;
-  --primary: #B12727;
-  --primary-foreground: #FFF9F5;
-  --secondary: #F3E7DF;
-  --secondary-foreground: #6F0303;
-  --muted: #F3EAE4;
-  --muted-foreground: #7E625F;
-  --accent: #F7E6E1;
-  --accent-foreground: #6F0303;
-  --destructive: #B12727;
-  --border: #EADCD3;
-  --input: #DDCBC0;
-  --ring: #B12727;
-  --radius: 0.875rem;
-}
 
 @layer base {
-  * {
-    @apply border-border outline-ring/50;
-  }
   html {
-    @apply font-sans;
-  }
-  body {
-    @apply bg-background text-foreground antialiased;
-    -webkit-font-smoothing: antialiased;
+    font-family: var(--font-body);
   }
   h1, h2, h3 {
-    @apply text-balance;
+    text-wrap: balance;
   }
   ::selection {
-    background: var(--accent);
-    color: var(--accent-foreground);
+    background: var(--color-blush);
+    color: var(--color-brand-dark);
   }
 }
 
 /* Next.js injects a dark-mode body style on error pages; pin the light theme over it. */
 body {
-  background-color: var(--background) !important;
-  color: var(--foreground) !important;
-}
-
-@layer components {
-  /* Quiet surface used for every panel: hairline border, soft warm shadow. */
-  .surface {
-    background-color: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-xl);
-    box-shadow:
-      0 1px 2px rgb(111 3 3 / 0.04),
-      0 12px 32px -18px rgb(111 3 3 / 0.18);
-  }
-  .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-[0.18em] text-primary;
-  }
+  background-color: var(--color-paper) !important;
+  color: var(--color-ink) !important;
 }

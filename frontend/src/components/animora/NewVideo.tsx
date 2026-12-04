@@ -73,8 +73,8 @@ export function NewVideo() {
       {/* Hero */}
       <section className="relative flex flex-wrap items-center gap-10 overflow-hidden rounded-[28px] bg-brand px-14 pt-14 pb-12 text-on-brand max-sm:px-7 max-sm:pt-10">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-2">
-          <span className="ml-1.5 font-script text-[56px] leading-none max-sm:text-[42px]">Explain anything</span>
-          <h1 className="m-0 font-display text-[108px] leading-[0.95] font-normal tracking-[0.005em] uppercase max-sm:text-7xl">
+          <span className="ml-1.5 font-medium italic text-[40px] leading-none max-sm:text-[30px]">Explain anything</span>
+          <h1 className="m-0 font-extrabold tracking-tight text-[72px] leading-[0.95] uppercase max-sm:text-5xl">
             In Motion.
           </h1>
           <p className="mt-4 mb-0 max-w-[520px] text-[17px] leading-relaxed text-on-brand-muted">
@@ -192,7 +192,7 @@ export function NewVideo() {
       <section className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
         {STEPS.map((s) => (
           <div key={s.n} className="flex flex-col gap-2.5 rounded-[20px] bg-brand p-6 text-on-brand">
-            <span className="font-display text-[34px] leading-none">{s.n}</span>
+            <span className="font-extrabold tracking-tight text-[28px] leading-none">{s.n}</span>
             <strong className="text-[17px]">{s.title}</strong>
             <span className="text-sm leading-[1.55] text-on-brand-muted">{s.body}</span>
           </div>

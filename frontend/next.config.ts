@@ -1,7 +1,14 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  // The first UI's URLs, kept working.
+  async redirects() {
+    return [
+      { source: "/create", destination: "/new", permanent: true },
+      { source: "/projects", destination: "/videos", permanent: true },
+      { source: "/projects/:id", destination: "/videos/:id", permanent: true },
+    ];
+  },
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
