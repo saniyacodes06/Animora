@@ -22,6 +22,9 @@ class ScriptVersion(Base):
     version: Mapped[int] = mapped_column(Integer)
     content: Mapped[dict[str, Any]] = mapped_column(JSONB)
     model: Mapped[str] = mapped_column(String(100))
+    # Who wrote it: ai (from a topic), user (pasted spec, or user edits only) or user+ai (the user's words,
+    # the AI's screen text). Keeps quality numbers for AI scripts apart from user ones.
+    origin: Mapped[str] = mapped_column(String(8), default="ai", server_default="ai")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

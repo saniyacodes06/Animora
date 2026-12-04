@@ -1,3 +1,4 @@
+import copy
 import logging
 import time
 import shutil
@@ -81,7 +82,12 @@ def run_video_job(job_id: uuid.UUID) -> None:
         if "templateId" in script.content:  # template scripts are drawn by the Remotion renderer
             project = db.get(Project, job.project_id)
             audio_dir = output_dir / "audio"
-            content = narration.narrate_template_script(dict(script.content), project.language, audio_dir, project.duration_seconds)
+            # Only AI scripts are held to the target length; a user's script is as long as its words.
+            target = project.duration_seconds if script.origin == "ai" else None
+            content = narration.narrate_template_script(copy.deepcopy(script.content), project.language, audio_dir, target)
+            if "voiceRate" not in script.content:  # later edits of this script reuse the rate (and the cached clips)
+                script.content = {**script.content, "voiceRate": content["voiceRate"]}
+                db.commit()
             logger.info("Video job %s: narration took %.1fs", job_id, time.monotonic() - started)
             generation_log.save(run_dir, "scenes.json", content)  # with audio paths, word timings and final durations
             step = time.monotonic()

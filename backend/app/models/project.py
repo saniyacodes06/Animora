@@ -26,6 +26,10 @@ class Project(Base):
     visual_style: Mapped[str] = mapped_column(String(32))
     template_id: Mapped[str] = mapped_column(String(64), default="template1", server_default="template1")
     status: Mapped[str] = mapped_column(String(16), default="draft", server_default="draft")
+    # How the video starts: from a topic (the AI writes everything), a pasted script (the user's narration,
+    # the AI directs the screen) or a pasted scene spec (no AI). source_text keeps what was pasted.
+    source_mode: Mapped[str] = mapped_column(String(8), default="topic", server_default="topic")
+    source_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

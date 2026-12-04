@@ -65,10 +65,18 @@ def _vary_choices(template: Template, scenes: list[dict], warnings: list[str]) -
             run_value = value
 
 
-def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
-    """Return (clean_script, warnings). Raise ScriptValidationError for errors."""
+def validate_script(template: Template, data: dict[str, Any], strict: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """Return (clean_script, warnings). Raise ScriptValidationError for errors.
+
+    strict is for scripts a person wrote: anything that would change their text (a trim, a dropped
+    highlight, a replaced pose or icon) is an error naming the scene and slot, never a silent fix."""
     errors: list[str] = []
     warnings: list[str] = []
+
+    def fix(strict_error: str, warning: str) -> bool:
+        """Records a change the validator would make; False in strict mode (the caller keeps the value)."""
+        (errors if strict else warnings).append(strict_error if strict else warning)
+        return not strict
     rules = template.manifest.rules
 
     raw_scenes = data.get("scenes")
@@ -99,22 +107,28 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             if spec.kind == "choice":
                 options = spec.options or []
                 if value not in options:
-                    if value:
-                        warnings.append(f"scene {i + 1} ({stype}): '{name}' {value!r} is not an option, using {options[0]!r}")
+                    if value and not fix(f"Scene {i + 1} {name}: {value!r} is not one of {', '.join(options)}",
+                                         f"scene {i + 1} ({stype}): '{name}' {value!r} is not an option, using {options[0]!r}"):
+                        continue
                     value = options[0]
                 slots[name] = value
                 continue
-            if spec.kind == "image" and icons and value and not value.startswith(("http:", "https:", "data:", "/")):
+            if spec.kind == "image" and icons and value and value.startswith(f"{ICON_DIR}/")                     and value[len(ICON_DIR) + 1:].removesuffix(".svg") in icons:
+                pass  # already a pack icon (a script saved before, edited in the Studio)
+            elif spec.kind == "image" and icons and value and not value.startswith(("http:", "https:", "data:", "/")):
                 icon = pick_icon(value, icons)
-                if not icon:
-                    warnings.append(f"scene {i + 1} ({stype}): no icon for {value!r}, using the fallback image")
+                if not icon and not fix(f"Scene {i + 1} {name}: no icon named {value!r}",
+                                        f"scene {i + 1} ({stype}): no icon for {value!r}, using the fallback image"):
+                    continue
                 value = f"{ICON_DIR}/{icon}.svg" if icon else ""
             if not value:
                 if not spec.optional:
                     errors.append(f"scene {i + 1} ({stype}): missing '{name}'")
                 continue
             if spec.maxChars and len(value) > spec.maxChars:
-                warnings.append(f"scene {i + 1} ({stype}): '{name}' trimmed to {spec.maxChars} characters")
+                if not fix(f"Scene {i + 1} {name}: {len(value)} characters, limit {spec.maxChars}",
+                           f"scene {i + 1} ({stype}): '{name}' trimmed to {spec.maxChars} characters"):
+                    continue
                 value = _trim(value, spec.maxChars)
             if "\n" in value:  # a board of fragments: no full stops at line ends
                 value = "\n".join(line.rstrip().rstrip(".।") for line in value.splitlines())
@@ -124,16 +138,19 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             if spec.highlightOf and spec.name in slots:
                 parent = slots.get(spec.highlightOf, "")
                 if slots[spec.name].lower() not in parent.lower():
-                    warnings.append(f"scene {i + 1}: '{spec.name}' is not in '{spec.highlightOf}', dropped")
-                    del slots[spec.name]
+                    if fix(f"Scene {i + 1} {spec.name}: must be words copied exactly from {spec.highlightOf}",
+                           f"scene {i + 1}: '{spec.name}' is not in '{spec.highlightOf}', dropped"):
+                        del slots[spec.name]
                 elif len(slots[spec.name].split()) > len(parent.split()) / 2:
                     # Boxing the whole line (or most of it) highlights nothing.
-                    warnings.append(f"scene {i + 1}: '{spec.name}' covers more than half of '{spec.highlightOf}', dropped")
-                    del slots[spec.name]
+                    if fix(f"Scene {i + 1} {spec.name}: at most half the words of {spec.highlightOf}",
+                           f"scene {i + 1}: '{spec.name}' covers more than half of '{spec.highlightOf}', dropped"):
+                        del slots[spec.name]
 
         extra = set(given) - set(specs)
         if extra:
-            warnings.append(f"scene {i + 1} ({stype}): ignored unknown slots {sorted(extra)}")
+            fix(f"Scene {i + 1} {', '.join(sorted(extra))}: not a slot of a {stype} scene "
+                f"(it has {', '.join(specs)})", f"scene {i + 1} ({stype}): ignored unknown slots {sorted(extra)}")
 
         try:
             duration = float(sc.get("duration") or scene_def.duration.min)
@@ -143,6 +160,8 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
         if clamped != duration:
             warnings.append(f"scene {i + 1}: duration {duration:g}s clamped to {clamped:g}s")
 
+        if strict and not str(sc.get("narration") or "").strip():
+            errors.append(f"Scene {i + 1} narration: empty; every scene needs words for the voice")
         clean_scenes.append(
             {
                 "type": stype,
@@ -152,7 +171,8 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             }
         )
 
-    _vary_choices(template, clean_scenes, warnings)
+    if not strict:  # a person's pose choices stay as they are
+        _vary_choices(template, clean_scenes, warnings)
 
     if clean_scenes:
         if rules.first and clean_scenes[0]["type"] != rules.first:

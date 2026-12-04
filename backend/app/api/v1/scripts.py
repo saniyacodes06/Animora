@@ -8,10 +8,10 @@ from app.db.session import get_db
 from app.models.user import User
 from app.providers.llm.base import LLMError, LLMProvider
 from app.providers.llm.factory import get_llm_provider
-from app.schemas.script import ScriptVersionRead
+from app.schemas.script import PolishSuggestion, SceneEdit, ScriptVersionRead, UserText, UserTextCheck
 from app.services import projects as project_service
 from app.services import scripts as script_service
-from app.services import template_scripts
+from app.services import generation_log, template_scripts, user_scripts
 from app.video_templates import ScriptValidationError
 
 router = APIRouter(prefix="/projects/{project_id}/script", tags=["scripts"])
@@ -67,3 +67,85 @@ def list_versions(
 ):
     _owned_project(db, user, project_id)
     return script_service.list_scripts(db, project_id)
+
+
+def _user_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, template_scripts.LanguageMismatch):
+        return HTTPException(status_code=409, detail={
+            "code": "language_mismatch", "detected": exc.detected, "selected": exc.selected, "message": str(exc)})
+    if isinstance(exc, user_scripts.UserScriptError):
+        return HTTPException(status_code=422, detail={"code": "script_errors", "errors": exc.errors})
+    if isinstance(exc, template_scripts.UnknownTemplateError):
+        return HTTPException(status_code=422, detail=str(exc))
+    if isinstance(exc, ScriptValidationError):
+        return HTTPException(status_code=502, detail="The AI could not stage this script. Please try again.")
+    if isinstance(exc, LLMError):
+        return HTTPException(status_code=exc.status_code, detail=exc.message)
+    raise exc
+
+
+_USER_ERRORS = (template_scripts.LanguageMismatch, user_scripts.UserScriptError, template_scripts.UnknownTemplateError,
+                ScriptValidationError, LLMError)
+
+
+@router.post("/check-text", response_model=UserTextCheck)
+def check_text(project_id: uuid.UUID, data: UserText, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Before making anything: errors per scene and slot, detected language, estimated length, stated numbers."""
+    project = _owned_project(db, user, project_id)
+    try:
+        return template_scripts.check_user_text(project, data.text, data.mode)
+    except _USER_ERRORS as exc:
+        raise _user_errors(exc) from exc
+
+
+@router.post("/from-text", response_model=ScriptVersionRead, status_code=status.HTTP_201_CREATED)
+def from_text(
+    project_id: uuid.UUID,
+    data: UserText,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: LLMProvider = Depends(get_llm_provider),
+):
+    """The user's script (one AI call to stage it) or spec (no AI). 409 language_mismatch asks the user first."""
+    project = _owned_project(db, user, project_id)
+    try:
+        return template_scripts.create_from_user_text(db, provider, project, data.text, data.mode, data.keep_language)
+    except _USER_ERRORS as exc:
+        raise _user_errors(exc) from exc
+
+
+@router.post("/suggest", response_model=list[PolishSuggestion])
+def suggest(
+    project_id: uuid.UUID,
+    data: UserText,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: LLMProvider = Depends(get_llm_provider),
+):
+    """"Polish my script": suggestions the user accepts or rejects one by one. Nothing is applied here."""
+    project = _owned_project(db, user, project_id)
+    try:
+        template = template_scripts.template_of(project)
+        parsed = user_scripts.parse_script(user_scripts.clean_text(data.text), template, project.language)
+        return user_scripts.suggest_polish(provider, project, template, parsed, generation_log.new_run_dir(project.id, "suggest"))
+    except _USER_ERRORS as exc:
+        raise _user_errors(exc) from exc
+
+
+@router.patch("/scenes/{index}", response_model=ScriptVersionRead)
+def edit_scene(
+    project_id: uuid.UUID,
+    index: int,
+    data: SceneEdit,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Studio edit of one scene (0-based index): saved as a new version; make the video again to hear it."""
+    project = _owned_project(db, user, project_id)
+    base = script_service.latest_script(db, project_id)
+    if base is None or "templateId" not in base.content:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No template script to edit")
+    try:
+        return template_scripts.edit_scene(db, project, base, index, data.narration, data.slots)
+    except _USER_ERRORS as exc:
+        raise _user_errors(exc) from exc

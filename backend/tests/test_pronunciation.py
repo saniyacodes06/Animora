@@ -43,3 +43,11 @@ def test_length_gate_speeds_up_a_long_video_and_holds_a_short_one(tmp_path, monk
     monkeypatch.setattr(narration, "audio_seconds", lambda path: 5.0)
     out = narration.narrate_template_script(short, "en", Path(tmp_path), target_seconds=30)
     assert out["lengthCheck"]["ok"], out["lengthCheck"]
+
+
+def test_flow_runs_have_no_cut_between_steps():
+    # The renderer plays consecutive flow scenes as one clip, so only real scene changes overlap.
+    types = ["intro", "compare", "flow", "flow", "flow", "recap"]
+    content = {"templateId": "template2", "scenes": [{"type": t, "duration": 5} for t in types]}
+    assert narration.cuts(content) == 3
+    assert abs(narration.video_seconds(content) - (30 - 3 * narration.TRANSITION_SECONDS)) < 1e-9

@@ -43,6 +43,17 @@ def get_template(template_id: str) -> dict:
     return t.public_dict()
 
 
+@router.get("/{template_id}/spec-prompt")
+def get_spec_prompt(template_id: str, language: str = "en") -> dict:
+    """"Copy a prompt for your AI": schema, scene catalogue and writing rules for any chatbot."""
+    from app.services.user_scripts import spec_prompt
+
+    t = registry.get(template_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Template not found")
+    return {"prompt": spec_prompt(t, language if language in ("en", "hi", "mr") else "en")}
+
+
 @router.get("/{template_id}/sample")
 def get_sample(template_id: str) -> dict:
     """The pack's sample-content.json, for previewing a template without the AI."""
