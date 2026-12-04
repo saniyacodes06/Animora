@@ -55,6 +55,8 @@ def load_template(template_dir: Path) -> Template:
             problems.append(f"font file not found: {font.src}")
     if manifest.preview and not _safe_file(template_dir, manifest.preview):
         problems.append(f"preview image not found: {manifest.preview}")
+    if manifest.music and not _safe_file(template_dir, manifest.music):
+        problems.append(f"music file not found: {manifest.music}")
 
     scenes: dict[str, Scene] = {}
     W, H = manifest.canvas.width, manifest.canvas.height

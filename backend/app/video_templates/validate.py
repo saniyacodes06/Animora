@@ -11,7 +11,14 @@ from __future__ import annotations
 
 from typing import Any
 
+from .icons import ICON_DIR, icon_names, pick_icon
 from .models import Template
+
+# Words a cut headline must not end on ("...without checking real" reads as broken).
+_DANGLING = set("a an the of to in on for with and or but by from at as into than that which who is are was "
+                "were be your our their its this these those my without about over under not no real very "
+                # Hindi and Marathi joiners and postpositions
+                "कि और के की का में से तक को पर ने भी या आणि व ची चा चे ला त".split())
 
 
 class ScriptValidationError(Exception):
@@ -21,10 +28,41 @@ class ScriptValidationError(Exception):
 
 
 def _trim(text: str, limit: int) -> str:
+    """Cut at a natural break: the last clause end within the limit, else a word boundary without a
+    dangling function word at the end."""
     if len(text) <= limit:
         return text
-    cut = text[: limit + 1].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    head = text[: limit + 1]
+    for mark in (". ", "! ", "? ", "।", ": ", "; ", ", ", " - ", "\n"):  # । is the Devanagari full stop
+        i = head.rfind(mark)
+        if i >= limit // 2:
+            return head[:i].rstrip(" ,;:-")
+    words = head.rsplit(" ", 1)[0].split(" ")
+    while len(words) > 1 and words[-1].lower().strip(",;:-") in _DANGLING:
+        words.pop()
+    cut = " ".join(words).rstrip(" ,;:-")
     return cut if 0 < len(cut) <= limit else text[:limit].rstrip()
+
+
+def _vary_choices(template: Template, scenes: list[dict], warnings: list[str]) -> None:
+    """A choice slot (the character's pose) never shows the same option three scenes in a row: the third
+    gets the first option of its scene that differs from the previous one."""
+    for name in {s.name for t in template.scenes for s in template.slots(t) if s.kind == "choice" and not s.name.endswith("Active")}:  # not a flow's lit node
+        run_value, run = None, 0
+        for i, sc in enumerate(scenes):
+            value = sc["slots"].get(name)
+            if value is None:
+                run_value, run = None, 0
+                continue
+            run = run + 1 if value == run_value else 1
+            if run >= 3:
+                spec = next(s for s in template.slots(sc["type"]) if s.name == name)
+                new = next((o for o in spec.options or [] if o != value), value)
+                if new != value:
+                    warnings.append(f"scene {i + 1}: '{name}' {value!r} used three times in a row, using {new!r}")
+                    sc["slots"][name] = value = new
+                    run = 1
+            run_value = value
 
 
 def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
@@ -53,6 +91,7 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             continue
 
         specs = {s.name: s for s in template.slots(stype)}
+        icons = icon_names(template.root)
         slots: dict[str, str] = {}
         for name, spec in specs.items():
             value = given.get(name)
@@ -65,6 +104,11 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
                     value = options[0]
                 slots[name] = value
                 continue
+            if spec.kind == "image" and icons and value and not value.startswith(("http:", "https:", "data:", "/")):
+                icon = pick_icon(value, icons)
+                if not icon:
+                    warnings.append(f"scene {i + 1} ({stype}): no icon for {value!r}, using the fallback image")
+                value = f"{ICON_DIR}/{icon}.svg" if icon else ""
             if not value:
                 if not spec.optional:
                     errors.append(f"scene {i + 1} ({stype}): missing '{name}'")
@@ -72,6 +116,8 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             if spec.maxChars and len(value) > spec.maxChars:
                 warnings.append(f"scene {i + 1} ({stype}): '{name}' trimmed to {spec.maxChars} characters")
                 value = _trim(value, spec.maxChars)
+            if "\n" in value:  # a board of fragments: no full stops at line ends
+                value = "\n".join(line.rstrip().rstrip(".।") for line in value.splitlines())
             slots[name] = value
 
         for spec in specs.values():
@@ -79,6 +125,10 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
                 parent = slots.get(spec.highlightOf, "")
                 if slots[spec.name].lower() not in parent.lower():
                     warnings.append(f"scene {i + 1}: '{spec.name}' is not in '{spec.highlightOf}', dropped")
+                    del slots[spec.name]
+                elif len(slots[spec.name].split()) > len(parent.split()) / 2:
+                    # Boxing the whole line (or most of it) highlights nothing.
+                    warnings.append(f"scene {i + 1}: '{spec.name}' covers more than half of '{spec.highlightOf}', dropped")
                     del slots[spec.name]
 
         extra = set(given) - set(specs)
@@ -102,6 +152,8 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             }
         )
 
+    _vary_choices(template, clean_scenes, warnings)
+
     if clean_scenes:
         if rules.first and clean_scenes[0]["type"] != rules.first:
             errors.append(f"first scene must be '{rules.first}'")
@@ -117,6 +169,12 @@ def validate_script(template: Template, data: dict[str, Any]) -> tuple[dict[str,
             "templateVersion": template.manifest.version,
             "title": str(data.get("title") or "").strip(),
             "scenes": clean_scenes,
+            # Spoken forms for TTS ({"term": "RAG", "spoken": "rag"}); captions keep the written term.
+            "pronunciations": [
+                {"term": str(p["term"]).strip(), "spoken": str(p["spoken"]).strip()}
+                for p in data.get("pronunciations") or []
+                if isinstance(p, dict) and str(p.get("term") or "").strip() and str(p.get("spoken") or "").strip()
+            ],
         },
         warnings,
     )

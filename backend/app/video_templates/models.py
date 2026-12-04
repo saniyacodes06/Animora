@@ -62,6 +62,8 @@ class Manifest(_Strict):
     rules: Rules = Rules()
     prompt: str = ""
     preview: str | None = None
+    # Optional looping background track inside the pack, e.g. "music/bed.mp3". Ducked under the voice.
+    music: str | None = None
 
 
 class Highlight(_Strict):
@@ -75,7 +77,7 @@ Enter = Literal["none", "fade", "slide-up", "zoom-in", "pop"]
 
 
 class Layer(_Strict):
-    kind: Literal["image", "text", "rect", "caption"]
+    kind: Literal["image", "text", "rect", "caption", "flow"]
     box: Box
     # fixed content
     src: str | None = None
@@ -93,6 +95,10 @@ class Layer(_Strict):
     choices: dict[str, str] | None = None
     # caption layer: shows the scene narration a few words at a time
     maxWords: int = Field(default=3, gt=0)
+    # flow layer: a row of icon nodes joined by arrows, one lit up. Its slots are <slot>1..<slot>N (labels,
+    # maxChars each), <slot>1Icon..<slot>NIcon (icons) and <slot>Active (which node is lit, from 1).
+    minNodes: int = Field(default=3, gt=1)
+    maxNodes: int = Field(default=4, gt=1)
     # look and motion
     style: str | None = None
     enter: Enter = "none"
@@ -103,6 +109,10 @@ class Layer(_Strict):
         if self.kind == "caption":
             if self.slot or self.src or self.text:
                 raise ValueError("a caption layer shows the narration; it takes no slot, src or text")
+            return self
+        if self.kind == "flow":
+            if not self.slot or not self.maxChars or self.minNodes > self.maxNodes:
+                raise ValueError("a flow layer needs a slot, maxChars, and minNodes <= maxNodes")
             return self
         if self.choices is not None:
             if self.kind != "image" or not self.slot or not self.choices:
@@ -163,6 +173,16 @@ class Template(BaseModel):
         specs: list[SlotSpec] = []
         for layer in self.scenes[scene_type].layers:
             if layer.slot is None:
+                continue
+            if layer.kind == "flow":
+                for i in range(1, layer.maxNodes + 1):
+                    specs.append(SlotSpec(name=f"{layer.slot}{i}", kind="text", maxChars=layer.maxChars,
+                                          hint=f"Label of node {i}. {layer.hint}".strip(), optional=i > layer.minNodes))
+                    specs.append(SlotSpec(name=f"{layer.slot}{i}Icon", kind="image", maxChars=None,
+                                          hint=f"Icon of node {i}", optional=True))
+                specs.append(SlotSpec(name=f"{layer.slot}Active", kind="choice", maxChars=None, optional=True,
+                                      hint="Which node is lit up (set by the pipeline for mechanism steps)",
+                                      options=[str(i) for i in range(1, layer.maxNodes + 1)]))
                 continue
             if layer.choices:
                 specs.append(
