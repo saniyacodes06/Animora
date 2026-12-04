@@ -63,6 +63,8 @@ export type Manifest = {
   prompt?: string;
   preview?: string | null;
   music?: string | null;
+  /** Fixed text per language; a layer's "text": "i18n:<key>" picks from here. */
+  strings?: Record<string, Record<string, string>>;
 };
 
 /** GET /api/v1/templates/{id} */
@@ -87,5 +89,7 @@ export type ScriptContent = {
   templateId: string;
   templateVersion?: number;
   title: string;
+  /** Video language; picks the template's fixed strings. */
+  language?: string;
   scenes: SceneContent[];
 };

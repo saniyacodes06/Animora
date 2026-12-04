@@ -19,9 +19,18 @@ type Props = {
   elapsed?: number;
   /** Draw only the caption layer, or everything but it. The video draws captions above the scene transitions. */
   layers?: "all" | "captions" | "no-captions";
+  /** Picks fixed template text ("i18n:<key>") from manifest.strings. */
+  language?: string;
 };
 
-export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true, elapsed, layers = "all" }: Props) {
+/** "i18n:follow" becomes strings.follow[language], falling back to English. */
+function localize(text: string | null | undefined, strings: Record<string, Record<string, string>> | undefined, language: string) {
+  if (!text?.startsWith("i18n:")) return text;
+  const entry = strings?.[text.slice(5)];
+  return entry?.[language] ?? entry?.en;
+}
+
+export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true, elapsed, layers = "all", language = "en" }: Props) {
   const { manifest } = template;
   const def = template.scenes[scene.type];
   const { width: W, height: H } = manifest.canvas;
@@ -59,6 +68,8 @@ export function SceneRenderer({ template, scene, assetUrl, width = 360, animate 
             assetUrl={assetUrl}
             animate={animate}
             elapsed={elapsed}
+            strings={manifest.strings}
+            language={language}
           />
         ))}
       </div>
@@ -74,8 +85,12 @@ function LayerView({
   assetUrl,
   animate,
   elapsed,
+  strings,
+  language,
 }: {
   layer: Layer;
+  strings?: Record<string, Record<string, string>>;
+  language: string;
   styles: Record<string, TextStyle>;
   slots: Record<string, string>;
   scene: SceneContent;
@@ -148,7 +163,7 @@ function LayerView({
       />
     );
   } else {
-    const text = layer.slot ? slots[layer.slot] : layer.text;
+    const text = layer.slot ? slots[layer.slot] : localize(layer.text, strings, language);
     if (!text) return null;
     const highlight = layer.highlight ? slots[layer.highlight.slot] : undefined;
     content = (
@@ -389,18 +404,21 @@ function fontStack(font: string | undefined): string | undefined {
   return font ? `"${font}", "Animora Devanagari", system-ui, sans-serif` : undefined;
 }
 
-// Flow diagram geometry, in template pixels inside the layer box.
-const NODE = 300; // circle diameter
-const NODE_GAP = 470; // centre to centre
-const PAN_SECONDS = 0.9;
-const OVERVIEW_SECONDS = 1.1; // the first scene of a flow shows the whole diagram before moving in
+// Flow diagram geometry, in template pixels inside the layer box. Top to bottom suits 9:16: every node
+// stays in view, so there is no camera move and nothing gets cropped.
+const NODE = 170; // circle diameter
+const MAX_PITCH = 270; // centre to centre
+const LABEL_X = 330; // labels sit to the right of the circles
+const ARROW_SECONDS = 0.6;
+const POP_AT = 0.45;
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
 /**
- * A row of icon nodes joined by arrows, with one node lit (slot <slot>Active). The camera starts on the
- * previous node and pans to the lit one while the arrow into it draws, so consecutive flow scenes read as
- * one continuous diagram. Without `elapsed` (previews) it shows the end state.
+ * A column of icon nodes joined by arrows, with one node lit (slot <slot>Active). Each step draws the arrow
+ * into the lit node, then hands the highlight over from the previous node, so consecutive flow scenes read
+ * as one diagram. The first step builds the nodes in one by one. Without `elapsed` (previews) it shows the
+ * end state.
  */
 function FlowView({ layer, slots, style, highlightStyle, assetUrl, elapsed }: {
   layer: Layer;
@@ -420,65 +438,55 @@ function FlowView({ layer, slots, style, highlightStyle, assetUrl, elapsed }: {
   if (nodes.length === 0) return null;
   const active = Math.min(nodes.length, Math.max(1, Number(slots[`${key}Active`]) || 1)) - 1;
   const t = elapsed ?? 99;
-  const xs = nodes.map((_, i) => i * NODE_GAP);
-  const span = xs[xs.length - 1];
-  const overview = Math.min(1, w / (span + NODE + 120));
-
-  // Camera: centre x of the view and zoom, in diagram coordinates.
-  let camX: number, zoom: number;
-  if (active === 0) {
-    const p = easeInOut(clamp01((t - 0.3) / OVERVIEW_SECONDS));
-    camX = span / 2 + (xs[0] - span / 2) * p;
-    zoom = overview + (1 - overview) * p;
-  } else {
-    const p = easeInOut(clamp01(t / PAN_SECONDS));
-    camX = xs[active - 1] + (xs[active] - xs[active - 1]) * p;
-    zoom = 1;
-  }
-  const drawIn = active === 0 ? 1 : clamp01((t - 0.15) / PAN_SECONDS); // arrow into the lit node
-  const pop = clamp01((t - (active === 0 ? OVERVIEW_SECONDS : PAN_SECONDS * 0.7)) / 0.45);
-  const cy = h * 0.42;
+  const pitch = Math.min(MAX_PITCH, (h - NODE - 40) / Math.max(1, nodes.length - 1));
+  const top = (h - (nodes.length - 1) * pitch) / 2; // centre of the first node
+  const ys = nodes.map((_, i) => top + i * pitch);
+  const cx = LABEL_X / 2 + 20;
   const ink = style.color ?? "#151515";
   const lit = highlightStyle?.background ?? "#F5C518";
+  const drawIn = active === 0 ? 1 : easeInOut(clamp01((t - 0.1) / ARROW_SECONDS));
+  const pop = clamp01((t - (active === 0 ? 0.2 + 0.15 * nodes.length : POP_AT)) / 0.45);
 
   return (
-    <div style={{ position: "absolute", left: w / 2, top: 0, width: 0, height: h,
-      transform: `scale(${zoom}) translateX(${-camX}px)`, transformOrigin: `0 ${cy}px` }}>
-      <svg style={{ position: "absolute", left: -NODE, top: 0, overflow: "visible" }} width={span + 2 * NODE} height={h}>
-        {xs.slice(1).map((x, i) => {
-          const x1 = xs[i] + NODE / 2 + 24 + NODE;
-          const x2 = x - NODE / 2 - 34 + NODE;
-          const len = x2 - x1;
+    <div style={{ position: "absolute", left: 0, top: 0, width: w, height: h }}>
+      <svg style={{ position: "absolute", left: 0, top: 0 }} width={w} height={h}>
+        {ys.slice(1).map((y, i) => {
+          const y1 = ys[i] + NODE / 2 + 18;
+          const y2 = y - NODE / 2 - 30;
+          const len = y2 - y1;
           const shown = i + 1 < active ? 1 : i + 1 === active ? drawIn : 0;
           return (
             <g key={i}>
-              <line x1={x1} y1={cy} x2={x2 + 20} y2={cy} stroke={ink} strokeOpacity={0.15} strokeWidth={10} strokeDasharray="4 22" strokeLinecap="round" />
-              <line x1={x1} y1={cy} x2={x2} y2={cy} stroke={ink} strokeWidth={12} strokeLinecap="round"
+              <line x1={cx} y1={y1} x2={cx} y2={y2 + 16} stroke={ink} strokeOpacity={0.18} strokeWidth={9} strokeDasharray="3 20" strokeLinecap="round" />
+              <line x1={cx} y1={y1} x2={cx} y2={y2} stroke={ink} strokeWidth={11} strokeLinecap="round"
                 strokeDasharray={len} strokeDashoffset={len * (1 - shown)} />
-              <path d={`M ${x2 - 6} ${cy - 30} L ${x2 + 30} ${cy} L ${x2 - 6} ${cy + 30} Z`} fill={ink} opacity={shown >= 0.98 ? 1 : 0} />
+              <path d={`M ${cx - 24} ${y2 - 4} L ${cx} ${y2 + 26} L ${cx + 24} ${y2 - 4} Z`} fill={ink} opacity={shown >= 0.98 ? 1 : 0} />
             </g>
           );
         })}
       </svg>
       {nodes.map((n, i) => {
-        const isLit = i === active;
-        const scale = isLit ? 0.9 + 0.1 * easeOutBack(pop) : 1;
+        // How lit this node is: the active one lights up as the previous one hands over.
+        const litness = i === active ? easeOutBack(pop) : i === active - 1 ? 1 - easeInOut(pop) : 0;
+        const appear = active === 0 ? easeOutCubic(clamp01((t - 0.1 - 0.15 * i) / 0.4)) : 1;
+        const faded = i > active ? 0.35 : i === active ? 0.35 + 0.65 * clamp01(pop * 1.5) : 1;
         const iconSrc = n.icon && n.icon.startsWith("components/") ? assetUrl(n.icon) : undefined;
         return (
-          <div key={i} style={{ position: "absolute", left: xs[i] - 210, top: cy - NODE / 2, width: 420,
-            opacity: i > active ? 0.28 : 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
-            <div style={{ width: NODE, height: NODE, borderRadius: "50%", border: `12px solid ${ink}`,
-              background: isLit ? lit : "#FFFFFF", display: "grid", placeItems: "center", transform: `scale(${scale})`,
-              boxShadow: isLit ? `0 18px 0 ${ink}` : "none" }}>
+          <div key={i} style={{ position: "absolute", left: 20, top: ys[i] - NODE / 2, width: w - 60, height: NODE,
+            opacity: appear * faded, transform: `translateY(${(1 - appear) * 40}px)`, display: "flex", alignItems: "center" }}>
+            <div style={{ width: NODE, height: NODE, flex: "none", marginLeft: cx - 20 - NODE / 2, borderRadius: "50%",
+              border: `10px solid ${ink}`, background: "#FFFFFF", position: "relative", display: "grid", placeItems: "center",
+              transform: `scale(${1 + 0.1 * litness})`, boxShadow: `0 ${14 * clamp01(litness)}px 0 ${ink}` }}>
+              <div style={{ position: "absolute", inset: 0, borderRadius: "50%", background: lit, opacity: clamp01(litness) }} />
               {iconSrc ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={iconSrc} alt="" draggable={false} style={{ width: NODE * 0.52, height: NODE * 0.52 }} />
+                <img src={iconSrc} alt="" draggable={false} style={{ position: "relative", width: NODE * 0.54, height: NODE * 0.54 }} />
               ) : (
-                <span style={{ fontFamily: fontStack(style.font), fontWeight: 900, fontSize: 120, color: ink }}>{i + 1}</span>
+                <span style={{ position: "relative", fontFamily: fontStack(style.font), fontWeight: 900, fontSize: 80, color: ink }}>{i + 1}</span>
               )}
             </div>
-            <div style={{ width: 420, height: 170, marginTop: 34 }}>
-              <FitText text={n.label} style={style} width={420} height={170} />
+            <div style={{ marginLeft: LABEL_X - cx - NODE / 2 + 20, width: w - LABEL_X - 60, height: NODE }}>
+              <FitText text={n.label} style={{ ...style, align: "left" }} width={w - LABEL_X - 60} height={NODE} />
             </div>
           </div>
         );

@@ -9,7 +9,7 @@ const calculateMetadata: CalculateMetadataFunction<VideoProps> = ({ props }) => 
     fps,
     width: manifest.canvas.width,
     height: manifest.canvas.height,
-    durationInFrames: totalFrames(props.script, fps),
+    durationInFrames: totalFrames(props.template, props.script, fps),
   };
 };
 
