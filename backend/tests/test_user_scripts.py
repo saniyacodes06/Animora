@@ -38,7 +38,7 @@ class DirectorProvider:
 
     last_model_used = "fake"
 
-    def generate_json(self, prompt, schema, thinking=None):
+    def generate_json(self, prompt, schema, thinking=None, models=None):
         assert "<user_script>" in prompt and "THE NARRATION IS FIXED" in prompt
         scenes = []
         for line in prompt.rsplit("<user_script>", 1)[1].split("</user_script>")[0].strip().splitlines():

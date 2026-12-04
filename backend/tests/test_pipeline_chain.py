@@ -26,7 +26,7 @@ class StageProvider:
         self.replies = replies
         self.calls = []
 
-    def generate_json(self, prompt, json_schema, thinking=None):
+    def generate_json(self, prompt, json_schema, thinking=None, models=None):
         for marker, stage in STAGES:
             if marker in prompt:
                 self.calls.append((stage, thinking, prompt))
@@ -146,7 +146,7 @@ def test_story_gate_retries_when_mechanism_is_split(tmp_path):
     original = provider.generate_json
     stories = []
 
-    def spy(prompt, schema, thinking=None):
+    def spy(prompt, schema, thinking=None, models=None):
         out = original(prompt, schema, thinking)
         if "story architect" in prompt:
             stories.append(prompt)

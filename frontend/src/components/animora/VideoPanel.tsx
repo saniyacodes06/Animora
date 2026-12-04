@@ -7,7 +7,7 @@ import { Card, DuoHeading, ErrorNote, Spinner } from "./ui";
 const POLL_MS = 2000;
 
 /** Renders the latest script into an MP4 and shows it once ready. */
-export function VideoPanel({ projectId }: { projectId: string }) {
+export function VideoPanel({ projectId, onDone }: { projectId: string; onDone?: () => void }) {
   const api = useAnimoraApi();
   const [job, setJob] = useState<VideoJob | null>(null);
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
@@ -27,13 +27,17 @@ export function VideoPanel({ projectId }: { projectId: string }) {
     if (job?.status !== "done") return;
     let cancelled = false;
     api.videoFile(projectId, job.id).then(
-      (url) => (cancelled ? URL.revokeObjectURL(url) : setVideoUrl(url)),
+      (url) => {
+        if (cancelled) return URL.revokeObjectURL(url);
+        setVideoUrl(url);
+        onDone?.();
+      },
       (e) => !cancelled && setError(e instanceof Error ? e.message : "Couldn't load the video."),
     );
     return () => {
       cancelled = true;
     };
-  }, [api, job, projectId]);
+  }, [api, job, projectId, onDone]);
 
   useEffect(() => () => void (videoUrl && URL.revokeObjectURL(videoUrl)), [videoUrl]);
 

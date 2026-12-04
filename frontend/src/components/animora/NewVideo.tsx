@@ -1,8 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
-import { useAnimoraApi } from "@/lib/animora-api";
+import { useEffect, useState, type FormEvent } from "react";
+import { listTemplates, templateAssetUrl, type TemplateSummary } from "@/features/video-templates/api";
+import { DEFAULT_TEMPLATE, useAnimoraApi } from "@/lib/animora-api";
 import { PasteScript } from "./PasteScript";
 import { ArrowIcon, Card, DuoHeading, ErrorNote, FieldLabel, SelectField, Spinner } from "./ui";
 
@@ -12,13 +13,6 @@ const LANGUAGES = ["English", "Hindi", "Marathi"] as const;
 const LENGTHS = ["60 seconds", "90 seconds", "3 minutes"] as const;
 const AUDIENCES = ["Everyone", "Students", "Professionals"] as const;
 const LEVELS = ["Beginner", "Intermediate", "Expert"] as const;
-
-// Each style can point at a template pack (templates/<id>). Change the ids to match yours.
-const STYLES = [
-  { label: "Shapes", templateId: "template1" },
-  { label: "Sketch", templateId: "template2" },
-  { label: "Kinetic type", templateId: "template1" },
-] as const;
 
 const STEPS = [
   { n: "01", title: "Write", body: "Gemini drafts a narrated script tuned to your audience and length." },
@@ -40,11 +34,33 @@ export function NewVideo() {
   const [length, setLength] = useState<string>("90 seconds");
   const [audience, setAudience] = useState<string>("Everyone");
   const [level, setLevel] = useState<string>("Beginner");
-  const [style, setStyle] = useState<string>("Shapes");
+  const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE);
+  const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
+  const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [source, setSource] = useState<"topic" | "script">("topic");
-  const templateId = STYLES.find((s) => s.label === style)?.templateId;
+  const style = templates?.find((t) => t.id === templateId)?.name;
+  useEffect(() => {
+    listTemplates().then(setTemplates, () => setTemplates([]));
+  }, []);
+
+  /** An empty project with these settings, opened in the Studio where the chat starts the script. */
+  async function startInChat() {
+    setStarting(true);
+    setError(null);
+    try {
+      const project = await api.createProject({
+        title: idea.trim() ? titleFrom(idea) : "Untitled video",
+        topic: "",
+        settings: { language, length, audience, level, animationStyle: style, templateId },
+      });
+      router.push(`/videos/${project.id}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+      setStarting(false);
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -69,12 +85,12 @@ export function NewVideo() {
   }
 
   return (
-    <main className="mx-auto flex max-w-[1248px] flex-col gap-8 px-6 pt-10 pb-20">
+    <main className="flex w-full px-6 sm:px-10 xl:px-16 flex-1 flex-col gap-8 pt-10 pb-16">
       {/* Hero */}
-      <section className="relative flex flex-wrap items-center gap-10 overflow-hidden rounded-[28px] bg-brand px-14 pt-14 pb-12 text-on-brand max-sm:px-7 max-sm:pt-10">
+      <section className="relative flex flex-wrap items-center gap-10 overflow-hidden rounded-3xl bg-brand px-14 py-12 text-on-brand xl:px-20 max-sm:px-7 max-sm:pt-10">
         <div className="flex min-w-0 flex-[999_1_520px] flex-col gap-2">
-          <span className="ml-1.5 font-medium italic text-[40px] leading-none max-sm:text-[30px]">Explain anything</span>
-          <h1 className="m-0 font-extrabold tracking-tight text-[72px] leading-[0.95] uppercase max-sm:text-5xl">
+          <span className="ml-1.5 font-medium italic text-[40px] leading-none max-sm:text-[30px] 2xl:text-[52px]">Explain anything</span>
+          <h1 className="m-0 font-extrabold tracking-tight text-[72px] leading-[0.95] uppercase max-sm:text-5xl 2xl:text-[96px]">
             In Motion.
           </h1>
           <p className="mt-4 mb-0 max-w-[520px] text-[17px] leading-relaxed text-on-brand-muted">
@@ -85,8 +101,8 @@ export function NewVideo() {
       </section>
 
       {/* Idea + style */}
-      <form onSubmit={onSubmit} className="flex flex-wrap items-start gap-6">
-        <Card className="flex min-w-0 flex-[999_1_626px] flex-col gap-5">
+      <form onSubmit={onSubmit} className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <Card className="flex min-w-0 flex-col gap-5">
           <div role="tablist" aria-label="How to start" className="flex gap-1 self-start rounded-full bg-blush-soft p-1">
             {(["topic", "script"] as const).map((t) => (
               <button key={t} type="button" role="tab" aria-selected={source === t} onClick={() => setSource(t)}
@@ -116,7 +132,7 @@ export function NewVideo() {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
             }}
             placeholder="For example: How does a vaccine teach your body to fight a virus?"
-            className="min-h-40 w-full resize-y rounded-2xl border-[1.5px] border-line bg-paper p-[18px] text-[17px] leading-[1.55] text-ink placeholder:text-muted/70 focus:border-brand focus:shadow-[0_0_0_3px_rgba(179,25,31,.15)] focus:outline-none"
+            className="min-h-40 w-full flex-1 resize-y rounded-2xl xl:min-h-56 border-[1.5px] border-line bg-paper p-[18px] text-[17px] leading-[1.55] text-ink placeholder:text-muted/70 focus:border-brand focus:shadow-[0_0_0_3px_rgba(179,25,31,.15)] focus:outline-none"
           />
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap gap-2">
@@ -143,7 +159,7 @@ export function NewVideo() {
           )}
         </Card>
 
-        <Card className="flex min-w-0 flex-[1_1_386px] flex-col gap-[18px]">
+        <Card className="flex min-w-0 flex-col gap-[18px]">
           <DuoHeading script="The" title="Style" />
           <div className="grid grid-cols-2 gap-3.5">
             <SelectField label="Language" options={LANGUAGES} value={language} onChange={(e) => setLanguage(e.target.value)} />
@@ -151,21 +167,34 @@ export function NewVideo() {
             <SelectField label="Audience" options={AUDIENCES} value={audience} onChange={(e) => setAudience(e.target.value)} />
             <SelectField label="Level" options={LEVELS} value={level} onChange={(e) => setLevel(e.target.value)} />
           </div>
-          <FieldLabel>Animation style</FieldLabel>
-          <div role="group" aria-label="Animation style" className="grid grid-cols-3 gap-2.5">
-            {STYLES.map(({ label }) => {
-              const on = style === label;
+          <FieldLabel>Template</FieldLabel>
+          <div role="radiogroup" aria-label="Template" className="grid gap-2.5 sm:grid-cols-2">
+            {templates === null && <Spinner />}
+            {templates?.map((t) => {
+              const on = templateId === t.id;
               return (
                 <button
-                  key={label}
+                  key={t.id}
                   type="button"
-                  aria-pressed={on}
-                  onClick={() => setStyle(label)}
-                  className={`min-h-12 cursor-pointer rounded-xl border-[1.5px] p-2 text-[13px] font-semibold transition-colors ${
-                    on ? "border-brand bg-brand text-on-brand" : "border-line-strong bg-paper text-muted-strong hover:border-brand"
+                  role="radio"
+                  aria-checked={on}
+                  onClick={() => setTemplateId(t.id)}
+                  title={t.description}
+                  className={`flex cursor-pointer items-center gap-3 rounded-2xl border-[1.5px] p-2.5 text-left transition-colors ${
+                    on ? "border-brand bg-blush-pale" : "border-line-strong bg-paper hover:border-brand"
                   }`}
                 >
-                  {label}
+                  {t.preview && (
+                    // eslint-disable-next-line @next/next/no-img-element -- served by the backend
+                    <img src={templateAssetUrl(t.id)(t.preview)} alt="" className="aspect-[9/16] w-14 flex-none rounded-lg bg-card object-cover object-top" />
+                  )}
+                  <span className="flex min-w-0 flex-col gap-1">
+                    <span className="flex items-center gap-2">
+                      <strong className="text-sm text-ink">{t.name}</strong>
+                      {on && <span className="rounded-full bg-brand px-2 py-0.5 text-[10px] font-bold text-on-brand">Selected</span>}
+                    </span>
+                    <span className="line-clamp-3 text-xs leading-snug text-muted">{t.description}</span>
+                  </span>
                 </button>
               );
             })}
@@ -173,7 +202,7 @@ export function NewVideo() {
           {source === "topic" && <button
             type="submit"
             disabled={busy}
-            className="mt-1.5 flex h-14 cursor-pointer items-center justify-center gap-2.5 rounded-full bg-brand text-base font-semibold text-on-brand transition-colors hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
+            className="mt-auto flex h-14 cursor-pointer items-center justify-center gap-2.5 rounded-full bg-brand text-base font-semibold text-on-brand transition-colors hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
           >
             {busy ? (
               <>
@@ -185,13 +214,24 @@ export function NewVideo() {
               </>
             )}
           </button>}
+          <button
+            type="button"
+            onClick={startInChat}
+            disabled={starting || busy}
+            className="flex h-12 cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-brand text-sm font-semibold text-brand transition-colors hover:bg-blush disabled:cursor-wait disabled:opacity-70"
+          >
+            {starting ? <Spinner size={14} /> : null} Start in the chat instead
+          </button>
+          <span className="text-center text-xs text-muted">
+            Brainstorm with the AI first, then ask it to write the script. You can edit every scene there too.
+          </span>
         </Card>
       </form>
 
       {/* How it works */}
       <section className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
         {STEPS.map((s) => (
-          <div key={s.n} className="flex flex-col gap-2.5 rounded-[20px] bg-brand p-6 text-on-brand">
+          <div key={s.n} className="flex flex-col gap-2.5 rounded-3xl bg-brand p-6 text-on-brand">
             <span className="font-extrabold tracking-tight text-[28px] leading-none">{s.n}</span>
             <strong className="text-[17px]">{s.title}</strong>
             <span className="text-sm leading-[1.55] text-on-brand-muted">{s.body}</span>

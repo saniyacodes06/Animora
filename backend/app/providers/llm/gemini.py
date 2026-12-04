@@ -93,6 +93,34 @@ class GeminiProvider:
         models overrides the model list (with its fallbacks) for this call."""
         return self._call(prompt, json_schema, parse=lambda text: _parse_json(text), thinking=thinking, models=models)
 
+    def stream_text(self, prompt: str, thinking: str | None = "low"):
+        """Plain text, chunk by chunk. A model that fails before its first chunk is benched and the next one
+        is tried; once text has been sent, an error ends the stream."""
+        thinking_config = types.ThinkingConfig(thinking_level=thinking.upper()) if thinking else self._thinking
+        now = self._clock()
+        healthy = [m for m in self._models if _unhealthy.get(m, now) <= now]
+        last_error: Exception | None = None
+        for model in healthy + [m for m in self._models if m not in healthy]:
+            if not self._take_slot(model, self._clock() + TOTAL_BUDGET_SECONDS):
+                continue
+            sent = False
+            try:
+                for chunk in self._client.models.generate_content_stream(
+                        model=model, contents=prompt, config=types.GenerateContentConfig(thinking_config=thinking_config)):
+                    if chunk.text:
+                        sent = True
+                        self.last_model_used = model
+                        yield chunk.text
+                _unhealthy.pop(model, None)
+                return
+            except Exception as exc:
+                if sent:
+                    raise LLMUnavailableError("The AI service stopped mid-answer. Please try again.") from exc
+                logger.warning("Gemini %s stream failed: %r", model, exc)
+                last_error = exc
+                self._trip(model, self._bench_seconds(str(exc)) if isinstance(exc, genai_errors.APIError) else UNHEALTHY_SECONDS)
+        self._give_up(last_error)
+
     def _call(self, prompt: str, schema, parse=None, thinking: str | None = None, models: list[str] | None = None):
         deadline = self._clock() + TOTAL_BUDGET_SECONDS
         last_error: Exception | None = None

@@ -2,6 +2,7 @@ import html
 import json
 import logging
 import time
+import uuid
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -17,7 +18,7 @@ from app.pipeline.chain import (
     run_chain,
 )
 from app.providers.llm.base import LLMProvider
-from app.services import generation_log, user_scripts
+from app.services import generation_log, script_edits, user_scripts
 from app.video_templates import ScriptValidationError, build_prompt, build_response_schema, registry, validate_script
 
 logger = logging.getLogger(__name__)
@@ -101,11 +102,17 @@ def generate_template_script(db: Session, provider: LLMProvider, project: Projec
 
 
 def save_version(db: Session, project: Project, content: dict, model: str, origin: str) -> ScriptVersion:
+    """A new version, made from the current one, becomes current. Every scene gets a stable id."""
     next_version = db.execute(
         select(func.coalesce(func.max(ScriptVersion.version), 0)).where(ScriptVersion.project_id == project.id)
     ).scalar_one() + 1
-    version = ScriptVersion(project_id=project.id, version=next_version, content=content, model=model, origin=origin)
+    if "scenes" in content:
+        content = script_edits.with_ids(content)
+    version = ScriptVersion(id=uuid.uuid4(), project_id=project.id, version=next_version, content=content, model=model,
+                            origin=origin, parent_version_id=project.current_script_version_id)
     db.add(version)
+    db.flush()
+    project.current_script_version_id = version.id
     db.commit()
     db.refresh(version)
     return version
@@ -192,7 +199,7 @@ def edit_scene(db: Session, project: Project, base: ScriptVersion, index: int, n
         if mine:
             raise user_scripts.UserScriptError(mine) from exc
     clean, _ = validate_script(template, content)
-    for key in ("voiceRate",):
+    for key in ("voiceRate", "facts"):
         if key in base.content:
             clean[key] = base.content[key]
     origin = "user" if base.origin == "user" else "user+ai"

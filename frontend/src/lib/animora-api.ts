@@ -28,13 +28,16 @@ const label = (map: Record<string, string>, code: string) =>
 
 export type SourceMode = "topic" | "script" | "spec";
 
+/** The template a new video uses unless the user picks another: "Learning" (whiteboard explainer). */
+export const DEFAULT_TEMPLATE = "template2";
+
 function toBackendProject(body: { title: string; topic: string; settings: VideoSettings; sourceMode?: SourceMode }) {
   const s = body.settings;
   return {
     title: body.title,
     topic: body.topic,
     source_mode: body.sourceMode ?? "topic",
-    template_id: s.templateId ?? "template1",
+    template_id: s.templateId ?? DEFAULT_TEMPLATE,
     language: LANGUAGE_CODE[s.language ?? "English"] ?? "en",
     duration_seconds: LENGTH_SECONDS[s.length ?? "90 seconds"] ?? 90,
     audience: AUDIENCE_CODE[s.audience ?? "Everyone"] ?? "general",
@@ -70,7 +73,7 @@ export type Project = {
 export type ScriptVersion = {
   id: string | number;
   version?: number;
-  origin?: "ai" | "user" | "user+ai";
+  origin?: "ai" | "user" | "user+ai" | "chat";
   content: unknown; // normalised by toScenes()
   created_at?: string;
 };
@@ -105,6 +108,36 @@ export type VideoJob = {
   error: string | null;
 };
 
+export type SceneSnapshot = { type: string; narration: string; slots: Record<string, string> };
+export type SceneDiff = { id: string; number: number | null; before: SceneSnapshot | null; after: SceneSnapshot | null };
+export type ChatTurn = {
+  message_id: string;
+  reply: string;
+  status: "applied" | "question" | "pending" | "rejected" | "discarded";
+  version_id: string | null;
+  changed_ids: string[];
+  diff: SceneDiff[];
+  question: string | null;
+  options: string[];
+  path?: "topic" | "script" | "spec" | null;
+};
+export type ChatMode = "general" | "script";
+export type ChatMessage = {
+  id: string;
+  mode: ChatMode;
+  role: "user" | "assistant" | "summary";
+  content: string;
+  status: string;
+  created_at: string;
+};
+export type ChatState = {
+  messages: ChatMessage[];
+  version_id: string | null;
+  can_undo: boolean;
+  can_redo: boolean;
+  changed_since_render: number | null;
+};
+
 export type PronunciationRow = { term: string; spoken: string; source: "you" | "lexicon" | "ai" | "spelled" };
 
 export function useAnimoraApi() {
@@ -117,21 +150,41 @@ export function useAnimoraApi() {
   }, [getToken]);
 
   return useMemo(() => {
+    /** fetch with the Clerk token; on a 401 retry once with a freshly minted token (expired cache, clock skew). */
+    async function authFetch(url: string, init: RequestInit = {}): Promise<Response> {
+      for (const skipCache of [false, true]) {
+        let token: string | null;
+        try {
+          token = await tokenRef.current(skipCache ? { skipCache } : undefined);
+        } catch (e) {
+          console.error("Clerk getToken failed", e);
+          throw new ApiError(401, "Your sign-in session couldn't be refreshed. Reload the page, or sign in again.");
+        }
+        // Without a token the backend answers "Missing bearer token"; say what to do instead.
+        if (!token) throw new ApiError(401, "Please sign in to continue.");
+        let res: Response;
+        try {
+          res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+        } catch {
+          throw new ApiError(0, "Couldn't reach the Animora server. Check that the backend is running.");
+        }
+        if (res.status !== 401 || skipCache) return res;
+      }
+      throw new ApiError(401, "Please sign in to continue."); // unreachable
+    }
+
     async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-      const token = await tokenRef.current();
-      // Without a token the backend answers "Missing bearer token"; say what to do instead.
-      if (!token) throw new ApiError(401, "Please sign in to continue.");
       let res: Response;
       try {
-        res = await fetch(`${API_BASE}/api/v1${path}`, {
+        res = await authFetch(`${API_BASE}/api/v1${path}`, {
           ...init,
           headers: {
             "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
             ...init.headers,
           },
         });
-      } catch {
+      } catch (e) {
+        if (e instanceof ApiError) throw e;
         throw new ApiError(0, "Couldn't reach the Animora server. Check that the backend is running.");
       }
       if (!res.ok) {
@@ -215,11 +268,9 @@ export function useAnimoraApi() {
         }),
       /** The voice saying one spoken form, as an object URL to play. */
       previewPronunciation: async (id: string, spoken: string) => {
-        const token = await tokenRef.current();
-        if (!token) throw new ApiError(401, "Please sign in to continue.");
-        const res = await fetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/pronunciations/preview`, {
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/pronunciations/preview`, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ spoken }),
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't play the preview.");
@@ -230,15 +281,62 @@ export function useAnimoraApi() {
         request<VideoJob>(`/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}`),
       /** The MP4 as an object URL: a plain <video src> can't send the auth header. */
       videoFile: async (id: string, jobId: string) => {
-        const token = await tokenRef.current();
-        if (!token) throw new ApiError(401, "Please sign in to continue.");
-        const res = await fetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/file`, {
-          headers: { Authorization: `Bearer ${token}` },
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/file`, {
           cache: "no-store",
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't load the video.");
         return URL.createObjectURL(await res.blob());
       },
+      chatState: (id: string) => request<ChatState>(`/projects/${encodeURIComponent(id)}/chat`),
+      /** Script mode: edits (or the first draft when baseVersionId is null). */
+      chatSend: (id: string, message: string, baseVersionId: string | null) =>
+        request<ChatTurn>(`/projects/${encodeURIComponent(id)}/chat`, {
+          method: "POST",
+          body: JSON.stringify({ mode: "script", message, base_version_id: baseVersionId }),
+        }),
+      /** General mode: the answer streams in; onText gets each piece. Resolves with the chip flag. */
+      chatGeneral: async (id: string, message: string, onText: (text: string) => void) => {
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/chat`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode: "general", message }),
+        });
+        if (!res.ok || !res.body) {
+          let detail = `Request failed (HTTP ${res.status})`;
+          try {
+            const body = await res.json();
+            if (typeof body?.detail === "string") detail = body.detail;
+          } catch {
+            /* not JSON */
+          }
+          throw new ApiError(res.status, detail);
+        }
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer = "";
+        let suggest = false;
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += value;
+          const events = buffer.split("\n\n");
+          buffer = events.pop() ?? "";
+          for (const raw of events) {
+            if (!raw.startsWith("data: ")) continue;
+            const event = JSON.parse(raw.slice(6));
+            if (event.type === "text") onText(event.text);
+            else if (event.type === "error") throw new ApiError(502, event.message);
+            else if (event.type === "done") suggest = !!event.suggest_script;
+          }
+        }
+        return { suggestScript: suggest };
+      },
+      chatConfirm: (id: string, messageId: string, baseVersionId: string, accept: boolean) =>
+        request<ChatTurn>(`/projects/${encodeURIComponent(id)}/chat/${encodeURIComponent(messageId)}/confirm`, {
+          method: "POST",
+          body: JSON.stringify({ base_version_id: baseVersionId, accept }),
+        }),
+      undo: (id: string) => request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/undo`, { method: "POST" }),
+      redo: (id: string) => request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/redo`, { method: "POST" }),
       generateScript: (id: string) =>
         request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/generate`, { method: "POST" }),
       /** Latest script, or null when the project has none yet. */
@@ -310,5 +408,5 @@ export const expectedScenes = (length?: string) => (length?.startsWith("60") ? 4
 export const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi", mr: "Marathi" };
 export const languageCode = (labelText: string) => LANGUAGE_CODE[labelText] ?? "en";
 
-export const settingsLine = (s: VideoSettings | null | undefined) =>
-  [s?.length, s?.language, s?.audience, s?.level, s?.animationStyle].filter(Boolean).join(" · ");
+export const settingsLine = (s: VideoSettings | null | undefined, templateName?: string) =>
+  [s?.length, s?.language, s?.audience, s?.level, templateName].filter(Boolean).join(" · ");

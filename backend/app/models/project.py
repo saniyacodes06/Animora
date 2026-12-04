@@ -33,6 +33,10 @@ class Project(Base):
     source_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     # The user's pronunciation list: [{"term": "RAG", "spoken": "rag"}], at most 50. Beats the lexicon and the AI.
     pronunciations: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
+    # The script version the Studio shows and renders. Undo and redo move it; a new version moves it forward.
+    current_script_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("script_versions.id", ondelete="SET NULL", use_alter=True), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

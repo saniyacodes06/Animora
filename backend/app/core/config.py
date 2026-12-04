@@ -22,6 +22,8 @@ class Settings(BaseSettings):
     # AI provider settings. The API key is server-only and must never use a NEXT_PUBLIC_ name.
     llm_provider: str = "gemini"
     gemini_api_key: str = ""
+    # OpenRouter (OpenAI-compatible): used by stages whose STAGE_MODELS entry names a model like "openai/gpt-6-luna".
+    openrouter_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
     # Used in order if the main model is overloaded or unavailable. Comma-separated.
     gemini_fallback_models: str = "gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite"

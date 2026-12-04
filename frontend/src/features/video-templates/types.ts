@@ -75,6 +75,8 @@ export type TemplateData = {
 
 /** One scene of a script returned by the AI (after backend validation). */
 export type SceneContent = {
+  /** Stable id ("s_7f3a"): the chat edits scenes by id, so numbers can shift. */
+  id?: string;
   type: string;
   duration: number;
   narration: string;

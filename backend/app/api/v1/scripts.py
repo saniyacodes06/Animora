@@ -8,10 +8,11 @@ from app.db.session import get_db
 from app.models.user import User
 from app.providers.llm.base import LLMError, LLMProvider
 from app.providers.llm.factory import get_llm_provider
-from app.schemas.script import PolishSuggestion, SceneEdit, ScriptVersionRead, UserText, UserTextCheck
+from app.schemas.script import (PolishSuggestion, SceneEdit,
+                                ScriptVersionRead, UserText, UserTextCheck)
 from app.services import projects as project_service
 from app.services import scripts as script_service
-from app.services import generation_log, template_scripts, user_scripts
+from app.services import chat, generation_log, template_scripts, user_scripts
 from app.video_templates import ScriptValidationError
 
 router = APIRouter(prefix="/projects/{project_id}/script", tags=["scripts"])
@@ -149,3 +150,35 @@ def edit_scene(
         return template_scripts.edit_scene(db, project, base, index, data.narration, data.slots)
     except _USER_ERRORS as exc:
         raise _user_errors(exc) from exc
+
+
+def _chat_errors(exc: Exception) -> HTTPException:
+    if isinstance(exc, chat.ChatConflict):
+        return HTTPException(status_code=409, detail={"code": "conflict",
+                                                      "message": "The script changed since you opened it. Reloading."})
+    if isinstance(exc, chat.MessageTooLong):
+        return HTTPException(status_code=422, detail=str(exc))
+    if isinstance(exc, chat.ChatRateLimited):
+        return HTTPException(status_code=429, detail=str(exc))
+    if isinstance(exc, LookupError):
+        return HTTPException(status_code=404, detail=str(exc))
+    return _user_errors(exc)
+
+
+_CHAT_ERRORS = (chat.ChatConflict, chat.ChatRateLimited, chat.MessageTooLong, LookupError, *_USER_ERRORS)
+
+
+@router.post("/undo", response_model=ScriptVersionRead)
+def undo(project_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return chat.move(db, _owned_project(db, user, project_id), "undo")
+    except LookupError as exc:
+        raise _chat_errors(exc) from exc
+
+
+@router.post("/redo", response_model=ScriptVersionRead)
+def redo(project_id: uuid.UUID, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    try:
+        return chat.move(db, _owned_project(db, user, project_id), "redo")
+    except LookupError as exc:
+        raise _chat_errors(exc) from exc

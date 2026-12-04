@@ -9,13 +9,18 @@ import {
   settingsLine,
   toScenes,
   useAnimoraApi,
+  type ChatState,
   type Project,
+  type SceneDiff,
+  type ScriptVersion,
   type UiScene,
 } from "@/lib/animora-api";
 import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
 import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
 import { VideoPanel } from "./VideoPanel";
+import { ChatPanel } from "./ChatPanel";
+import { SceneDiffView } from "./SceneDiffView";
 import { PronunciationList } from "./PronunciationList";
 import { SceneEditor } from "./SceneEditor";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
@@ -48,7 +53,48 @@ export function Studio() {
   const [template, setTemplate] = useState<TemplateData | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [editing, setEditing] = useState(false);
+  const [versionId, setVersionId] = useState<string | null>(null);
+  const [chat, setChat] = useState<ChatState | null>(null);
+  const [diffs, setDiffs] = useState<Record<string, SceneDiff>>({});
   const started = useRef(false);
+
+  const showVersion = useCallback((v: ScriptVersion) => {
+    const s = toScenes(v.content);
+    setScript(asTemplateScript(v.content));
+    setScenes(s);
+    setVersionId(String(v.id));
+    setSelected((i) => (i < s.length ? i : 0));
+  }, []);
+  const refreshChat = useCallback(() => api.chatState(id).then(setChat, () => setChat(null)), [api, id]);
+  const reload = useCallback(async () => {
+    const v = await api.getScript(id);
+    if (v) showVersion(v);
+    await refreshChat();
+  }, [api, id, refreshChat, showVersion]);
+
+  const step = useCallback(async (direction: "undo" | "redo") => {
+    try {
+      showVersion(await (direction === "undo" ? api.undo(id) : api.redo(id)));
+      setDiffs({});
+      setEditing(false);
+      await refreshChat();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : `Couldn't ${direction}.`);
+    }
+  }, [api, id, refreshChat, showVersion]);
+
+  // Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y), unless the cursor is in a text field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (!(e.ctrlKey || e.metaKey) || el.closest("input, textarea, select, [contenteditable]")) return;
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey && chat?.can_undo) { e.preventDefault(); step("undo"); }
+      if (((key === "z" && e.shiftKey) || key === "y") && chat?.can_redo) { e.preventDefault(); step("redo"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [chat, step]);
 
   const generate = useCallback(async () => {
     setPhase("generating");
@@ -57,16 +103,17 @@ export function Studio() {
     try {
       const generated = await api.generateScript(id);
       const s = toScenes(generated.content);
-      setScript(asTemplateScript(generated.content));
-      setScenes(s);
+      showVersion(generated);
       setSelected(0);
+      setDiffs({});
+      refreshChat();
       setPhase(s.length ? "ready" : "empty");
       if (!s.length) setError("The script came back without scenes. Try generating again.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "The AI service failed. Try again.");
       setPhase("error");
     }
-  }, [api, id]);
+  }, [api, id, refreshChat, showVersion]);
 
   // Load the project and its latest script; start generating if asked to.
   useEffect(() => {
@@ -80,23 +127,24 @@ export function Studio() {
         setProject(p);
         const s = script ? toScenes(script.content) : [];
         if (s.length) {
-          setScript(asTemplateScript(script!.content));
-          setScenes(s);
+          showVersion(script!);
+          refreshChat();
           setPhase("ready");
         } else if (wantsGenerate) {
           await generate();
         } else {
           setPhase("empty");
+          refreshChat();
         }
       } catch (e) {
         setError(e instanceof Error ? e.message : "Couldn't load this video.");
         setPhase("error");
       }
     })();
-  }, [api, generate, id, router, search]);
+  }, [api, generate, id, refreshChat, router, search, showVersion]);
 
   // The template's layouts, so the preview shows the real scene instead of a placeholder drawing.
-  const templateId = script?.templateId;
+  const templateId = script?.templateId ?? (project?.settings?.templateId || undefined);
   useEffect(() => {
     if (!templateId) return;
     getTemplate(templateId).then(setTemplate).catch(() => setTemplate(null));
@@ -113,6 +161,30 @@ export function Studio() {
   const pct = ready ? 100 : generating ? Math.round(92 * (1 - Math.exp(-elapsed / 18))) : 0;
   const placeholderCount = expectedScenes(project?.settings?.length);
   const cur = scenes[selected];
+  const sceneId = (i: number) => script?.scenes[i]?.id ?? "";
+  const curDiff = diffs[sceneId(selected)];
+  const toRender = chat?.changed_since_render;
+
+  const chatPanel = (
+    <ChatPanel
+      projectId={id}
+      versionId={versionId}
+      state={chat}
+      onConflict={reload}
+      onRefresh={refreshChat}
+      expandHref={`/ani-ai/${id}`}
+      onTurn={async (turn) => {
+        if (!turn.version_id) return void (await refreshChat());
+        await reload();
+        setPhase("ready");
+        setError(null);
+        setDiffs(Object.fromEntries(turn.diff.filter((d) => d.after && turn.path == null).map((d) => [d.id, d])));
+        const first = turn.diff.find((d) => d.number)?.number;
+        setSelected(first && turn.path == null ? first - 1 : 0);
+        setEditing(false);
+      }}
+    />
+  );
 
   const phaseWord = ready ? "Ready to watch" : generating ? "Now generating" : phase === "loading" ? "Loading" : phase === "error" ? "Couldn't finish" : "Not started";
   const statusText = ready
@@ -128,7 +200,7 @@ export function Studio() {
         : "No script yet";
 
   return (
-    <main className="mx-auto flex max-w-[1248px] flex-col gap-7 px-6 pt-9 pb-[72px]">
+    <main className="flex w-full px-6 sm:px-10 xl:px-16 flex-1 flex-col gap-7 pt-9 pb-16">
       {/* Title row */}
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="flex min-w-0 flex-col gap-1">
@@ -139,23 +211,37 @@ export function Studio() {
           <h1 className="m-0 font-extrabold tracking-tight text-[52px] leading-[0.95] break-words text-brand uppercase max-sm:text-4xl">
             {project?.title ?? (phase === "loading" ? " " : "Untitled")}
           </h1>
-          <p className="mt-2 mb-0 text-sm text-muted">{settingsLine(project?.settings)}</p>
+          <p className="mt-2 mb-0 text-sm text-muted">{settingsLine(project?.settings, template?.manifest.name)}</p>
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap gap-2.5">
+            {ready && (
+              <>
+                <button type="button" onClick={() => step("undo")} disabled={!chat?.can_undo} title="Undo (Ctrl+Z)"
+                  className="h-12 cursor-pointer rounded-full border-[1.5px] border-brand px-5 text-sm font-semibold text-brand hover:bg-blush disabled:cursor-default disabled:opacity-40">
+                  Undo
+                </button>
+                <button type="button" onClick={() => step("redo")} disabled={!chat?.can_redo} title="Redo (Ctrl+Shift+Z)"
+                  className="h-12 cursor-pointer rounded-full border-[1.5px] border-brand px-5 text-sm font-semibold text-brand hover:bg-blush disabled:cursor-default disabled:opacity-40">
+                  Redo
+                </button>
+              </>
+            )}
             <a
               href="#render"
               aria-disabled={!ready}
               className={`flex h-12 items-center rounded-full bg-brand px-[22px] text-sm font-semibold text-on-brand no-underline transition-colors hover:bg-brand-dark ${ready ? "" : "pointer-events-none opacity-55"}`}
             >
-              {ready ? "Render video" : "Render when ready"}
+              {!ready ? "Render when ready" : toRender
+                ? `Render changes (${toRender} scene${toRender > 1 ? "s" : ""}, about ${toRender * 20 + 10} s)`
+                : "Render video"}
             </a>
           </div>
         </div>
       </div>
 
       {/* Progress */}
-      <div className="flex flex-wrap items-center gap-[18px] rounded-[18px] border border-line bg-card px-[22px] py-[18px]">
+      <div className="flex flex-wrap items-center gap-[18px] rounded-3xl border border-line bg-card px-6 py-5">
         <div className="flex min-w-[210px] items-center gap-2.5">
           {ready ? (
             <span className="flex size-[22px] items-center justify-center rounded-full bg-brand text-on-brand">
@@ -192,20 +278,32 @@ export function Studio() {
       )}
 
       {phase === "empty" && !error && (
-        <div className="flex flex-col items-center gap-3 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
+        <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
           <span className="font-medium italic text-[30px] leading-none text-brand">No scenes yet</span>
-          <span className="text-sm text-muted">Generate a script and Animora splits it into scenes.</span>
-          <button type="button" onClick={generate}
-            className="mt-2 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand hover:bg-brand-dark">
-            Generate scenes <ArrowIcon />
-          </button>
+          {project?.topic ? (
+            <>
+              <span className="text-sm text-muted">Generate a script and Animora splits it into scenes.</span>
+              <button type="button" onClick={generate}
+                className="mt-2 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand hover:bg-brand-dark">
+                Generate scenes <ArrowIcon />
+              </button>
+            </>
+          ) : (
+            <span className="max-w-sm text-sm text-muted">
+              Use the chat: brainstorm in General mode, then switch to Script and send a topic or paste your script.
+            </span>
+          )}
+          {project?.topic && <span className="text-xs text-muted">Or start from the chat: send a topic, or paste your script.</span>}
+        </div>
+        {chatPanel}
         </div>
       )}
 
       {(ready || generating) && (
-        <div className="flex flex-wrap items-start gap-6">
+        <div className="grid items-start gap-6 lg:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[300px_minmax(0,1fr)_420px]">
           {/* Scene list */}
-          <aside className="flex min-w-0 flex-[1_1_300px] flex-col gap-2.5">
+          <aside className="flex min-w-0 flex-col gap-2.5">
             <div className="flex items-baseline justify-between">
               <h2 className="m-0 font-extrabold tracking-tight text-[24px] text-brand uppercase">Scenes</h2>
               <span className="text-[13px] text-muted">
@@ -214,13 +312,14 @@ export function Studio() {
             </div>
             {ready
               ? scenes.map((s, i) => (
-                  <SceneRow key={i} index={i} scene={s} selected={i === selected} onSelect={() => { setSelected(i); setEditing(false); }} />
+                  <SceneRow key={sceneId(i) || i} index={i} scene={s} selected={i === selected} changed={!!diffs[sceneId(i)]}
+                    onSelect={() => { setSelected(i); setEditing(false); }} />
                 ))
               : Array.from({ length: placeholderCount }, (_, i) => <PlaceholderRow key={i} index={i} active={i === 0} />)}
           </aside>
 
           {/* Preview + narration */}
-          <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-4">
+          <section className="flex min-w-0 flex-col gap-4">
             <div className={`relative overflow-hidden rounded-3xl bg-brand text-on-brand ${template && script ? "h-[620px]" : "aspect-video max-sm:aspect-[4/5]"}`}>
               <div className="absolute top-5 right-6 left-6 z-[2] flex items-center justify-between">
                 <span className="text-xs font-bold tracking-[0.14em] text-on-brand-muted uppercase">
@@ -255,7 +354,7 @@ export function Studio() {
               )}
             </div>
 
-            <div className="flex flex-col gap-2.5 rounded-[20px] border border-line bg-card px-6 py-[22px]">
+            <div className="flex flex-col gap-2.5 rounded-3xl border border-line bg-card p-6">
               <div className="flex items-baseline gap-2">
                 <span className="font-medium italic text-[24px] leading-none text-brand">Narration</span>
                 {ready && cur && (
@@ -277,12 +376,13 @@ export function Studio() {
                   scene={script.scenes[selected]}
                   onCancel={() => setEditing(false)}
                   onSave={async (body) => {
-                    const saved = await api.editScene(id, selected, body);
-                    setScript(asTemplateScript(saved.content));
-                    setScenes(toScenes(saved.content));
+                    showVersion(await api.editScene(id, selected, body));
                     setEditing(false);
+                    refreshChat();
                   }}
                 />
+              ) : curDiff ? (
+                <SceneDiffView diff={curDiff} />
               ) : (
               <p className="m-0 text-base leading-[1.65] text-ink-soft">
                 {ready && cur ? cur.narration || "No narration for this scene." : "The narration appears here once the script is written."}
@@ -290,26 +390,28 @@ export function Studio() {
               )}
             </div>
           </section>
+
+          {ready && <div className="flex lg:col-span-2 2xl:col-span-1">{chatPanel}</div>}
         </div>
       )}
 
       {ready && (
-        <section className="rounded-[20px] border border-line bg-card px-6 py-[22px]">
+        <section className="rounded-3xl border border-line bg-card p-6">
           {/* Re-detect after a scene edit changes the narration. */}
-          <PronunciationList key={scenes.map((s) => s.narration).join("|")} projectId={id} />
+          <PronunciationList key={`${versionId}|${scenes.map((s) => s.narration).join("|")}`} projectId={id} />
         </section>
       )}
 
       {ready && (
         <section id="render" className="scroll-mt-6">
-          <VideoPanel projectId={id} />
+          <VideoPanel projectId={id} onDone={refreshChat} />
         </section>
       )}
     </main>
   );
 }
 
-function SceneRow({ index, scene, selected, onSelect }: { index: number; scene: UiScene; selected: boolean; onSelect: () => void }) {
+function SceneRow({ index, scene, selected, changed, onSelect }: { index: number; scene: UiScene; selected: boolean; changed: boolean; onSelect: () => void }) {
   return (
     <button
       type="button"
@@ -328,7 +430,11 @@ function SceneRow({ index, scene, selected, onSelect }: { index: number; scene: 
           {formatTime(scene.start)}–{formatTime(scene.end)} · Ready
         </span>
       </span>
-      <CheckIcon className="flex-none text-brand" />
+      {changed ? (
+        <span className="flex-none rounded-full bg-brand px-2.5 py-1 text-[11px] font-bold text-on-brand">Changed</span>
+      ) : (
+        <CheckIcon className="flex-none text-brand" />
+      )}
     </button>
   );
 }

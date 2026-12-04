@@ -1,3 +1,4 @@
+import logging
 from functools import lru_cache
 
 import jwt
@@ -5,6 +6,8 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from app.core.config import get_settings
+
+log = logging.getLogger(__name__)
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -26,6 +29,7 @@ def verify_clerk_token(token: str) -> dict:
             algorithms=["RS256"],
             issuer=get_settings().clerk_frontend_api_url,
             options={"require": ["exp", "iat", "sub", "iss"]},
+            leeway=30,  # tolerate a few seconds of clock skew between this machine and Clerk
         )
     except jwt.PyJWKClientConnectionError as exc:
         raise HTTPException(
@@ -33,6 +37,7 @@ def verify_clerk_token(token: str) -> dict:
             detail="Authentication service unavailable",
         ) from exc
     except jwt.PyJWTError as exc:
+        log.warning("rejected token: %s: %s", type(exc).__name__, exc)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired token",

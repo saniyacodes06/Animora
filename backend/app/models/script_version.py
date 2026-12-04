@@ -24,7 +24,11 @@ class ScriptVersion(Base):
     model: Mapped[str] = mapped_column(String(100))
     # Who wrote it: ai (from a topic), user (pasted spec, or user edits only) or user+ai (the user's words,
     # the AI's screen text). Keeps quality numbers for AI scripts apart from user ones.
-    origin: Mapped[str] = mapped_column(String(8), default="ai", server_default="ai")
+    origin: Mapped[str] = mapped_column(String(8), default="ai", server_default="ai")  # or chat
+    # The version this one was made from. Undo follows it; redo goes to the newest child.
+    parent_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("script_versions.id", ondelete="SET NULL"), default=None
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

@@ -59,7 +59,7 @@ export function MyVideos() {
   );
 
   return (
-    <main className="mx-auto flex max-w-[1248px] flex-col gap-7 px-6 pt-10 pb-20">
+    <main className="flex w-full px-6 sm:px-10 xl:px-16 flex-1 flex-col gap-7 pt-10 pb-12">
       <div className="flex flex-wrap items-end justify-between gap-5">
         <div className="flex flex-col gap-0.5">
           <span className="ml-1 font-medium italic text-4xl leading-none text-brand">My</span>
@@ -103,7 +103,7 @@ export function MyVideos() {
       )}
 
       {shown.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5 xl:gap-6">
           {shown.map((v, i) => (
             <VideoCard key={v.id} video={v} red={i % 2 === 0} />
           ))}
@@ -111,7 +111,7 @@ export function MyVideos() {
       )}
 
       {videos && shown.length === 0 && (
-        <div className="flex flex-col items-center gap-2.5 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
+        <div className="flex min-h-[320px] flex-1 flex-col items-center justify-center gap-2.5 rounded-3xl border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
           <span className="font-medium italic text-[30px] leading-none text-brand">Nothing here yet</span>
           <span className="text-sm text-muted">
             {filter === "Archived"
@@ -144,7 +144,7 @@ function VideoCard({ video, red }: { video: Video; red: boolean }) {
   return (
     <Link
       href={`/videos/${video.id}`}
-      className="flex flex-col overflow-hidden rounded-[22px] border border-line bg-card text-ink no-underline transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-[0_16px_36px_rgba(122,12,16,.14)]"
+      className="flex flex-col overflow-hidden rounded-3xl border border-line bg-card text-ink no-underline transition-[transform,box-shadow] duration-200 hover:-translate-y-1 hover:shadow-[0_16px_36px_rgba(122,12,16,.14)]"
     >
       <div className={`relative flex aspect-[16/10] items-center justify-center overflow-hidden ${red ? "bg-brand" : "bg-blush"}`}>
         <span className={`font-extrabold tracking-tight text-[96px] leading-none opacity-95 ${red ? "text-on-brand" : "text-brand"}`}>{initial}</span>

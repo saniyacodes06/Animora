@@ -77,13 +77,20 @@ def generate_script(db: Session, provider: LLMProvider, project: Project) -> Scr
         content=generated.model_dump(),
         model=provider.last_model_used,
     )
+    script.parent_version_id = project.current_script_version_id
     db.add(script)
+    db.flush()
+    project.current_script_version_id = script.id
     db.commit()
     db.refresh(script)
     return script
 
 
 def latest_script(db: Session, project_id: uuid.UUID) -> ScriptVersion | None:
+    """The current version: the one the project points at (undo and redo move it), else the newest."""
+    current = db.execute(select(Project.current_script_version_id).where(Project.id == project_id)).scalar_one_or_none()
+    if current is not None:
+        return db.get(ScriptVersion, current)
     return db.execute(
         select(ScriptVersion)
         .where(ScriptVersion.project_id == project_id)

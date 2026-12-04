@@ -13,10 +13,11 @@ import { usePathname } from "next/navigation";
 export function SiteHeader() {
   const pathname = usePathname();
   const onVideos = pathname === "/videos";
+  const onAniAi = pathname?.startsWith("/ani-ai");
 
   return (
     <header className="border-b border-line bg-header">
-      <nav className="mx-auto flex max-w-[1248px] flex-wrap items-center justify-between gap-4 px-6 py-4">
+      <nav className="flex w-full px-6 sm:px-10 xl:px-16 flex-wrap items-center justify-between gap-4 py-4">
         <Link
           href="/new"
           className="flex items-center gap-2.5 text-ink no-underline"
@@ -59,6 +60,16 @@ export function SiteHeader() {
               }`}
             >
               My videos
+            </Link>
+            <Link
+              href="/ani-ai"
+              aria-current={onAniAi ? "page" : undefined}
+              className={`flex items-center gap-1.5 rounded-full border-[1.5px] px-4 py-2 text-sm no-underline transition-colors ${
+                onAniAi ? "border-brand bg-blush-pale font-semibold text-brand" : "border-line-strong font-medium text-muted-strong hover:border-brand hover:text-brand"
+              }`}
+            >
+              <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-md bg-brand text-[9px] font-extrabold text-on-brand">AI</span>
+              Ani-AI
             </Link>
             <Link
               href="/new"

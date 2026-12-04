@@ -20,7 +20,7 @@ class FakeJsonProvider:
         self.replies = list(replies)
         self.prompts = []
 
-    def generate_json(self, prompt, json_schema):
+    def generate_json(self, prompt, json_schema, thinking=None, models=None):
         self.prompts.append(prompt)
         return self.replies.pop(0)
 

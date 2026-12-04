@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from .icons import ICON_DIR, icon_names, pick_icon
@@ -19,6 +20,9 @@ _DANGLING = set("a an the of to in on for with and or but by from at as into tha
                 "were be your our their its this these those my without about over under not no real very "
                 # Hindi and Marathi joiners and postpositions
                 "कि और के की का में से तक को पर ने भी या आणि व ची चा चे ला त".split())
+
+
+SCENE_ID = re.compile(r"s_[0-9a-f]{4,12}")
 
 
 class ScriptValidationError(Exception):
@@ -164,6 +168,8 @@ def validate_script(template: Template, data: dict[str, Any], strict: bool = Fal
             errors.append(f"Scene {i + 1} narration: empty; every scene needs words for the voice")
         clean_scenes.append(
             {
+                # A stable id ("s_7f3a"): the chat edits by id, so positions can shift without retargeting.
+                **({"id": sc["id"]} if isinstance(sc.get("id"), str) and SCENE_ID.fullmatch(sc["id"]) else {}),
                 "type": stype,
                 "duration": clamped,
                 "narration": str(sc.get("narration") or "").strip(),
@@ -190,6 +196,8 @@ def validate_script(template: Template, data: dict[str, Any], strict: bool = Fal
             "title": str(data.get("title") or "").strip(),
             "scenes": clean_scenes,
             # Spoken forms for TTS ({"term": "RAG", "spoken": "rag"}); captions keep the written term.
+            # The research brief's facts: the only source of new numbers when the chat edits the script.
+            **({"facts": data["facts"]} if isinstance(data.get("facts"), list) else {}),
             "pronunciations": [
                 {"term": str(p["term"]).strip(), "spoken": str(p["spoken"]).strip()}
                 for p in data.get("pronunciations") or []

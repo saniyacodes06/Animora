@@ -29,7 +29,7 @@ export function DuoHeading({
 }
 
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return <div className={`rounded-3xl border border-line bg-card p-8 ${className}`}>{children}</div>;
+  return <div className={`rounded-3xl border border-line bg-card p-6 xl:p-8 ${className}`}>{children}</div>;
 }
 
 export function FieldLabel({ children }: { children: ReactNode }) {

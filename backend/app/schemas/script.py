@@ -70,3 +70,51 @@ class SceneEdit(BaseModel):
 
     narration: str | None = Field(default=None, max_length=5000)
     slots: dict[str, str] | None = None
+
+
+class ChatSend(BaseModel):
+    mode: Literal["general", "script"] = "script"
+    # 1,000 characters, except a script pasted as the first Script message (checked in the service)
+    message: str = Field(min_length=1, max_length=12000)
+    base_version_id: uuid.UUID | None = None  # required in Script mode once the project has a script
+
+
+class ChatConfirm(BaseModel):
+    base_version_id: uuid.UUID
+    accept: bool = True
+
+
+class SceneDiff(BaseModel):
+    id: str
+    number: int | None
+    before: dict | None
+    after: dict | None
+
+
+class ChatTurn(BaseModel):
+    message_id: uuid.UUID
+    reply: str
+    status: str  # applied | question | pending | rejected | discarded
+    version_id: uuid.UUID | None
+    changed_ids: list[str]
+    diff: list[SceneDiff]
+    question: str | None
+    options: list[str]
+    path: str | None = None  # first draft only: topic | script | spec
+
+
+class ChatMessageRead(BaseModel):
+    id: uuid.UUID
+    mode: str
+    role: str
+    content: str
+    status: str
+    created_at: datetime
+
+
+class ChatState(BaseModel):
+    messages: list[ChatMessageRead]
+    version_id: uuid.UUID | None
+    can_undo: bool
+    can_redo: bool
+    changed_since_render: int | None

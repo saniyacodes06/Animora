@@ -28,7 +28,7 @@ MAX_DURATION_SECONDS = 180  # 3 minutes
 
 
 class ProjectSettings(BaseModel):
-    template_id: str = Field(default="template1", max_length=64)  # "" = generic script
+    template_id: str = Field(default="template2", max_length=64)  # "" = generic script
     audience: Audience = "general"
     explanation_level: ExplanationLevel = "beginner"
     duration_seconds: int = Field(default=90, ge=MIN_DURATION_SECONDS, le=MAX_DURATION_SECONDS)

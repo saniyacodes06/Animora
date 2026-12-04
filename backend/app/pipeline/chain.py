@@ -467,6 +467,7 @@ class Chain:
 
         left = self.gate_issues(brief, story, written, pronunciations)
         final = self.assemble(story, written, pronunciations)
+        final["facts"] = brief.get("key_facts") or []  # the chat may only add numbers from these
         summary = {
             "scores": scores,
             "ships_clean": bool(scores) and all(v >= SCORE_TO_SHIP for v in scores.values()) and not left,
