@@ -12,7 +12,16 @@ import {
   type Project,
   type UiScene,
 } from "@/lib/animora-api";
+import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
+import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
+import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
+
+const PREVIEW_WIDTH = 288; // 9:16 frame, 512 px tall
+
+/** The raw template script, when the content is one (generic scripts have no templateId). */
+const asTemplateScript = (content: unknown) =>
+  content && typeof content === "object" && "templateId" in content ? (content as ScriptContent) : null;
 
 type Phase = "loading" | "generating" | "ready" | "empty" | "error";
 
@@ -32,6 +41,8 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState(0);
+  const [script, setScript] = useState<ScriptContent | null>(null);
+  const [template, setTemplate] = useState<TemplateData | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [renderNote, setRenderNote] = useState(false);
   const started = useRef(false);
@@ -41,8 +52,9 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
     setError(null);
     setElapsed(0);
     try {
-      const script = await api.generateScript(id);
-      const s = toScenes(script.content);
+      const generated = await api.generateScript(id);
+      const s = toScenes(generated.content);
+      setScript(asTemplateScript(generated.content));
       setScenes(s);
       setSelected(0);
       setPhase(s.length ? "ready" : "empty");
@@ -65,6 +77,7 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
         setProject(p);
         const s = script ? toScenes(script.content) : [];
         if (s.length) {
+          setScript(asTemplateScript(script!.content));
           setScenes(s);
           setPhase("ready");
         } else if (wantsGenerate) {
@@ -78,6 +91,13 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
       }
     })();
   }, [api, generate, id, router, search]);
+
+  // The template's layouts, so the preview shows the real scene instead of a placeholder drawing.
+  const templateId = script?.templateId;
+  useEffect(() => {
+    if (!templateId) return;
+    getTemplate(templateId).then(setTemplate).catch(() => setTemplate(null));
+  }, [templateId]);
 
   useEffect(() => {
     if (phase !== "generating") return;
@@ -206,7 +226,7 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
 
           {/* Preview + narration */}
           <section className="flex min-w-0 flex-[999_1_600px] flex-col gap-4">
-            <div className="relative aspect-video overflow-hidden rounded-3xl bg-brand text-on-brand max-sm:aspect-[4/5]">
+            <div className={`relative overflow-hidden rounded-3xl bg-brand text-on-brand ${template && script ? "h-[620px]" : "aspect-video max-sm:aspect-[4/5]"}`}>
               <div className="absolute top-5 right-6 left-6 z-[2] flex items-center justify-between">
                 <span className="text-xs font-bold tracking-[0.14em] text-on-brand-muted uppercase">
                   Scene {String((ready ? selected : 0) + 1).padStart(2, "0")}
@@ -215,7 +235,18 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
                   {ready ? "Ready" : "Writing"}
                 </span>
               </div>
-              {ready && cur ? (
+              {ready && cur && script && template && script.scenes[selected] ? (
+                <div key={selected} className="absolute inset-0 flex items-center justify-center">
+                  <div className="overflow-hidden rounded-2xl shadow-lg">
+                    <SceneRenderer
+                      template={template}
+                      scene={script.scenes[selected]}
+                      assetUrl={templateAssetUrl(template.manifest.id)}
+                      width={PREVIEW_WIDTH}
+                    />
+                  </div>
+                </div>
+              ) : ready && cur ? (
                 <div key={selected} className="absolute inset-0">
                   <SceneVisual variant={selected % 3} label={cur.visual} />
                   <div className="absolute right-0 bottom-[26px] left-0 flex animate-rise justify-center px-6">

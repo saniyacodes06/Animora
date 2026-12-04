@@ -20,7 +20,7 @@ export type TextStyle = {
 export type Enter = "none" | "fade" | "slide-up" | "zoom-in" | "pop";
 
 export type Layer = {
-  kind: "image" | "text" | "rect" | "caption";
+  kind: "image" | "text" | "rect" | "caption" | "flow";
   box: Box;
   src?: string | null;
   text?: string | null;
@@ -35,6 +35,9 @@ export type Layer = {
   choices?: Record<string, string> | null;
   /** Caption layer: how many narration words are on screen at once. */
   maxWords?: number;
+  /** Flow layer: node count range. Slots are <slot>1..N, <slot>NIcon and <slot>Active. */
+  minNodes?: number;
+  maxNodes?: number;
   style?: string | null;
   enter?: Enter;
   delay?: number;
@@ -59,6 +62,7 @@ export type Manifest = {
   rules: { minScenes: number; maxScenes: number; first?: string | null; last?: string | null };
   prompt?: string;
   preview?: string | null;
+  music?: string | null;
 };
 
 /** GET /api/v1/templates/{id} */

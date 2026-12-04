@@ -17,9 +17,11 @@ type Props = {
   animate?: boolean;
   /** Seconds into this scene. Set by the video renderer, which then drives captions from time, not a timer. */
   elapsed?: number;
+  /** Draw only the caption layer, or everything but it. The video draws captions above the scene transitions. */
+  layers?: "all" | "captions" | "no-captions";
 };
 
-export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true, elapsed }: Props) {
+export function SceneRenderer({ template, scene, assetUrl, width = 360, animate = true, elapsed, layers = "all" }: Props) {
   const { manifest } = template;
   const def = template.scenes[scene.type];
   const { width: W, height: H } = manifest.canvas;
@@ -47,7 +49,7 @@ export function SceneRenderer({ template, scene, assetUrl, width = 360, animate 
           transformOrigin: "0 0",
         }}
       >
-        {def.layers.map((layer, i) => (
+        {def.layers.map((layer, i) => (layers === "captions") !== (layer.kind === "caption") && layers !== "all" ? null : (
           <LayerView
             key={i}
             layer={layer}
@@ -83,10 +85,14 @@ function LayerView({
 }) {
   const [x, y, w, h] = layer.box;
   const box: CSSProperties = { position: "absolute", left: x, top: y, width: w, height: h };
+  const enter = layer.enter && layer.enter !== "none" ? layer.enter : undefined;
+  // Video renders pass the time in and get frame-exact motion; the browser preview uses CSS keyframes.
   const motion: CSSProperties =
-    animate && layer.enter && layer.enter !== "none"
-      ? { animation: `anm-${layer.enter} 0.7s cubic-bezier(.2,.8,.2,1) ${layer.delay ?? 0}s both` }
-      : {};
+    elapsed !== undefined
+      ? enterMotion(enter, elapsed - (layer.delay ?? 0), layer.kind === "text" || (layer.kind === "image" && !!layer.slot))
+      : animate && enter
+        ? { animation: `anm-${enter} 0.7s cubic-bezier(.2,.8,.2,1) ${layer.delay ?? 0}s both` }
+        : {};
 
   let content: ReactNode = null;
 
@@ -105,6 +111,14 @@ function LayerView({
         wordStarts={scene.wordStarts}
       />
     );
+  } else if (layer.kind === "flow") {
+    // The flow moves its own camera, so it takes no enter motion.
+    return (
+      <div style={{ ...box, overflow: "hidden" }}>
+        <FlowView layer={layer} slots={slots} style={styles[layer.style ?? ""] ?? {}}
+          highlightStyle={styles.highlight} assetUrl={assetUrl} elapsed={elapsed} />
+      </div>
+    );
   } else if (layer.kind === "rect") {
     content = <div style={{ width: "100%", height: "100%", background: layer.fill ?? "transparent" }} />;
   } else if (layer.kind === "image") {
@@ -120,7 +134,9 @@ function LayerView({
       return <div style={{ ...box, ...motion }}>{content}</div>;
     }
     const isUrl = !!value && /^(https?:|data:|\/)/.test(value);
-    const src = isUrl ? value! : layer.src ?? layer.fallback;
+    // An icon from the pack (the backend maps the AI's keyword to "components/icons/<name>.svg").
+    const packAsset = !!value && value.startsWith("components/");
+    const src = isUrl || packAsset ? value! : layer.src ?? layer.fallback;
     if (!src) return null;
     content = (
       // eslint-disable-next-line @next/next/no-img-element
@@ -212,7 +228,7 @@ function Caption({
     <div style={{ width, height, display: "flex", alignItems: "center", justifyContent: "center" }}>
       <div
         style={{
-          fontFamily: style.font ? `"${style.font}", system-ui, sans-serif` : undefined,
+          fontFamily: fontStack(style.font),
           fontWeight: style.weight,
           fontSize,
           color: style.color,
@@ -294,7 +310,7 @@ function FitText({
   const inner: CSSProperties = {
     maxWidth: width,
     maxHeight: boxed ? undefined : height,
-    fontFamily: style.font ? `"${style.font}", system-ui, sans-serif` : undefined,
+    fontFamily: fontStack(style.font),
     fontWeight: style.weight,
     fontSize: max,
     color: style.color,
@@ -328,7 +344,8 @@ function withHighlight(text: string, phrase: string | undefined, hs: TextStyle |
   if (!phrase) return text;
   const at = text.toLowerCase().indexOf(phrase.toLowerCase());
   if (at < 0) return text;
-  const end = at + phrase.length;
+  // Punctuation right after the phrase goes inside the band; outside, the band's padding leaves "words ."
+  const end = at + phrase.length + (/^[.,!?;:।]+/.exec(text.slice(at + phrase.length))?.[0].length ?? 0);
   return (
     <>
       {text.slice(0, at)}
@@ -366,3 +383,136 @@ const KEYFRAMES = `
 @keyframes anm-zoom-in{from{opacity:0;transform:scale(.85)}to{opacity:1;transform:none}}
 @keyframes anm-pop{0%{opacity:0;transform:scale(.6)}70%{opacity:1;transform:scale(1.06)}100%{transform:none}}
 `;
+
+/** Latin glyphs come from the style's font; Devanagari falls through to the bundled Noto face. */
+function fontStack(font: string | undefined): string | undefined {
+  return font ? `"${font}", "Animora Devanagari", system-ui, sans-serif` : undefined;
+}
+
+// Flow diagram geometry, in template pixels inside the layer box.
+const NODE = 300; // circle diameter
+const NODE_GAP = 470; // centre to centre
+const PAN_SECONDS = 0.9;
+const OVERVIEW_SECONDS = 1.1; // the first scene of a flow shows the whole diagram before moving in
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+
+/**
+ * A row of icon nodes joined by arrows, with one node lit (slot <slot>Active). The camera starts on the
+ * previous node and pans to the lit one while the arrow into it draws, so consecutive flow scenes read as
+ * one continuous diagram. Without `elapsed` (previews) it shows the end state.
+ */
+function FlowView({ layer, slots, style, highlightStyle, assetUrl, elapsed }: {
+  layer: Layer;
+  slots: Record<string, string>;
+  style: TextStyle;
+  highlightStyle?: TextStyle;
+  assetUrl: (p: string) => string;
+  elapsed?: number;
+}) {
+  const key = layer.slot ?? "node";
+  const [, , w, h] = layer.box;
+  const nodes: { label: string; icon?: string }[] = [];
+  for (let i = 1; i <= (layer.maxNodes ?? 4); i++) {
+    const label = slots[`${key}${i}`];
+    if (label) nodes.push({ label, icon: slots[`${key}${i}Icon`] });
+  }
+  if (nodes.length === 0) return null;
+  const active = Math.min(nodes.length, Math.max(1, Number(slots[`${key}Active`]) || 1)) - 1;
+  const t = elapsed ?? 99;
+  const xs = nodes.map((_, i) => i * NODE_GAP);
+  const span = xs[xs.length - 1];
+  const overview = Math.min(1, w / (span + NODE + 120));
+
+  // Camera: centre x of the view and zoom, in diagram coordinates.
+  let camX: number, zoom: number;
+  if (active === 0) {
+    const p = easeInOut(clamp01((t - 0.3) / OVERVIEW_SECONDS));
+    camX = span / 2 + (xs[0] - span / 2) * p;
+    zoom = overview + (1 - overview) * p;
+  } else {
+    const p = easeInOut(clamp01(t / PAN_SECONDS));
+    camX = xs[active - 1] + (xs[active] - xs[active - 1]) * p;
+    zoom = 1;
+  }
+  const drawIn = active === 0 ? 1 : clamp01((t - 0.15) / PAN_SECONDS); // arrow into the lit node
+  const pop = clamp01((t - (active === 0 ? OVERVIEW_SECONDS : PAN_SECONDS * 0.7)) / 0.45);
+  const cy = h * 0.42;
+  const ink = style.color ?? "#151515";
+  const lit = highlightStyle?.background ?? "#F5C518";
+
+  return (
+    <div style={{ position: "absolute", left: w / 2, top: 0, width: 0, height: h,
+      transform: `scale(${zoom}) translateX(${-camX}px)`, transformOrigin: `0 ${cy}px` }}>
+      <svg style={{ position: "absolute", left: -NODE, top: 0, overflow: "visible" }} width={span + 2 * NODE} height={h}>
+        {xs.slice(1).map((x, i) => {
+          const x1 = xs[i] + NODE / 2 + 24 + NODE;
+          const x2 = x - NODE / 2 - 34 + NODE;
+          const len = x2 - x1;
+          const shown = i + 1 < active ? 1 : i + 1 === active ? drawIn : 0;
+          return (
+            <g key={i}>
+              <line x1={x1} y1={cy} x2={x2 + 20} y2={cy} stroke={ink} strokeOpacity={0.15} strokeWidth={10} strokeDasharray="4 22" strokeLinecap="round" />
+              <line x1={x1} y1={cy} x2={x2} y2={cy} stroke={ink} strokeWidth={12} strokeLinecap="round"
+                strokeDasharray={len} strokeDashoffset={len * (1 - shown)} />
+              <path d={`M ${x2 - 6} ${cy - 30} L ${x2 + 30} ${cy} L ${x2 - 6} ${cy + 30} Z`} fill={ink} opacity={shown >= 0.98 ? 1 : 0} />
+            </g>
+          );
+        })}
+      </svg>
+      {nodes.map((n, i) => {
+        const isLit = i === active;
+        const scale = isLit ? 0.9 + 0.1 * easeOutBack(pop) : 1;
+        const iconSrc = n.icon && n.icon.startsWith("components/") ? assetUrl(n.icon) : undefined;
+        return (
+          <div key={i} style={{ position: "absolute", left: xs[i] - 210, top: cy - NODE / 2, width: 420,
+            opacity: i > active ? 0.28 : 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
+            <div style={{ width: NODE, height: NODE, borderRadius: "50%", border: `12px solid ${ink}`,
+              background: isLit ? lit : "#FFFFFF", display: "grid", placeItems: "center", transform: `scale(${scale})`,
+              boxShadow: isLit ? `0 18px 0 ${ink}` : "none" }}>
+              {iconSrc ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={iconSrc} alt="" draggable={false} style={{ width: NODE * 0.52, height: NODE * 0.52 }} />
+              ) : (
+                <span style={{ fontFamily: fontStack(style.font), fontWeight: 900, fontSize: 120, color: ink }}>{i + 1}</span>
+              )}
+            </div>
+            <div style={{ width: 420, height: 170, marginTop: 34 }}>
+              <FitText text={n.label} style={style} width={420} height={170} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const ENTER_SECONDS = 0.6;
+const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+// Overshoots a little, then settles: the "pop" feel without a physics spring.
+const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+
+/**
+ * Enter animation and idle drift at time t (seconds since the layer's delay), as a pure function of time,
+ * so every rendered frame is the same on every run. Elements that move keep a slow float after entering,
+ * so no frame looks frozen.
+ */
+export function enterMotion(enter: string | undefined, t: number, float: boolean): CSSProperties {
+  const idle = float ? Math.sin(Math.max(0, t) * 1.6) * 4 : 0;
+  if (!enter) return idle ? { transform: `translateY(${idle}px)` } : {};
+  if (t <= 0) return { opacity: 0 };
+  const p = Math.min(1, t / ENTER_SECONDS);
+  const e = easeOutCubic(p);
+  switch (enter) {
+    case "fade":
+      return { opacity: e, transform: `translateY(${idle}px)` };
+    case "slide-up":
+      return { opacity: Math.min(1, p * 2), transform: `translateY(${(1 - e) * 90 + idle}px)` };
+    case "zoom-in":
+      return { opacity: Math.min(1, p * 2), transform: `translateY(${idle}px) scale(${0.8 + 0.2 * e})` };
+    case "pop":
+      return { opacity: Math.min(1, p * 3), transform: `translateY(${idle}px) scale(${0.5 + 0.5 * easeOutBack(p)})` };
+    default:
+      return {};
+  }
+}
