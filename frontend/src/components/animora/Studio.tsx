@@ -279,23 +279,13 @@ export function Studio() {
 
       {phase === "empty" && !error && (
         <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
-        <div className="flex flex-col items-center justify-center gap-3 rounded-3xl border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">
-          <span className="font-medium italic text-[30px] leading-none text-brand">No scenes yet</span>
-          {project?.topic ? (
-            <>
-              <span className="text-sm text-muted">Generate a script and Animora splits it into scenes.</span>
-              <button type="button" onClick={generate}
-                className="mt-2 flex h-12 cursor-pointer items-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand hover:bg-brand-dark">
-                Generate scenes <ArrowIcon />
-              </button>
-            </>
-          ) : (
-            <span className="max-w-sm text-sm text-muted">
-              Use the chat: brainstorm in General mode, then switch to Script and send a topic or paste your script.
-            </span>
-          )}
-          {project?.topic && <span className="text-xs text-muted">Or start from the chat: send a topic, or paste your script.</span>}
-        </div>
+        <StartCard
+          topic={project?.topic ?? ""}
+          onStart={async (topic) => {
+            if (topic !== project?.topic) setProject(await api.updateProject(id, { topic }));
+            await generate();
+          }}
+        />
         {chatPanel}
         </div>
       )}
@@ -509,6 +499,76 @@ function SceneVisual({ variant, label }: { variant: number; label: string }) {
       {["bg-on-brand", "bg-blush", "bg-on-brand", "bg-brand-dark", "bg-on-brand"].map((c, i) => (
         <div key={i} className={`h-full w-[46px] origin-bottom animate-grow-y rounded-t-[10px] rounded-b ${c}`} style={{ animationDelay: `${i * 0.3}s` }} />
       ))}
+    </div>
+  );
+}
+
+const START_STEPS = [
+  { n: "1", title: "Script", body: "Ani-AI writes it from your topic, or uses the script you paste." },
+  { n: "2", title: "Scenes", body: "Check every scene, change words, ask Ani-AI for edits." },
+  { n: "3", title: "Video", body: "Render the voiced, animated video and download it." },
+];
+
+/** A project with no script yet: type the topic and generate, or work it out in the chat beside it. */
+function StartCard({ topic, onStart }: { topic: string; onStart: (topic: string) => Promise<void> }) {
+  const [text, setText] = useState(topic);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start() {
+    const t = text.trim();
+    if (!t) return setError("Write what the video should explain first.");
+    setBusy(true);
+    setError(null);
+    try {
+      await onStart(t.slice(0, 2000));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't start. Try again.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col justify-center gap-6 rounded-3xl border border-line bg-card p-6 xl:p-10">
+      <div className="flex flex-col gap-1.5">
+        <span className="font-medium italic text-[30px] leading-none text-brand">Start this video</span>
+        <span className="text-sm text-muted">Tell Animora what to explain. It writes the script, splits it into scenes and voices it.</span>
+      </div>
+      <ol className="m-0 grid list-none gap-3 p-0 sm:grid-cols-3">
+        {START_STEPS.map((s, i) => (
+          <li key={s.n} className={`flex flex-col gap-1 rounded-2xl border px-4 py-3 ${i === 0 ? "border-brand bg-blush-pale" : "border-line bg-paper"}`}>
+            <span className="flex items-center gap-2">
+              <span className={`flex size-6 items-center justify-center rounded-full text-xs font-bold ${i === 0 ? "bg-brand text-on-brand" : "bg-chip text-muted-strong"}`}>{s.n}</span>
+              <strong className="text-sm text-ink">{s.title}</strong>
+            </span>
+            <span className="text-xs leading-snug text-muted">{s.body}</span>
+          </li>
+        ))}
+      </ol>
+      <form onSubmit={(e) => { e.preventDefault(); start(); }} className="flex flex-col gap-3">
+        <label htmlFor="start-topic" className="text-[11px] font-bold tracking-[0.12em] text-muted uppercase">What should the video explain?</label>
+        <textarea
+          id="start-topic"
+          value={text}
+          maxLength={2000}
+          rows={3}
+          disabled={busy}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) start();
+          }}
+          placeholder="For example: How does RAG stop a chatbot from guessing?"
+          className="w-full resize-y rounded-2xl border-[1.5px] border-line bg-paper p-4 text-[15px] leading-relaxed text-ink placeholder:text-muted/70 focus:border-brand focus:shadow-[0_0_0_3px_rgba(179,25,31,.15)] focus:outline-none"
+        />
+        {error && <ErrorNote>{error}</ErrorNote>}
+        <div className="flex flex-wrap items-center gap-3">
+          <button type="submit" disabled={busy}
+            className="flex h-12 cursor-pointer items-center gap-2 rounded-full bg-brand px-6 text-sm font-semibold text-on-brand hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70">
+            {busy ? <><Spinner size={14} className="border-on-brand/30 border-t-on-brand" /> Starting…</> : <>Generate scenes <ArrowIcon /></>}
+          </button>
+          <span className="text-xs text-muted">Have your own script? Switch Ani-AI to <strong className="text-ink">Script</strong> and paste it.</span>
+        </div>
+      </form>
     </div>
   );
 }
