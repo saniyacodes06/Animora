@@ -1,4 +1,6 @@
+import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +16,16 @@ from app.db.session import SessionLocal
 from app.services import videos as video_service
 
 settings = get_settings()
+
+# App logs go to the console and to media/logs/animora.log. Uvicorn keeps its own access logs.
+_log_dir = Path(settings.media_dir) / "logs"
+_log_dir.mkdir(parents=True, exist_ok=True)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    handlers=[logging.StreamHandler(), logging.FileHandler(_log_dir / "animora.log", encoding="utf-8")],
+    force=True,  # an imported library (Manim) installs its own root handler first; ours must win
+)
 
 
 @asynccontextmanager

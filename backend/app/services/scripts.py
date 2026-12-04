@@ -1,3 +1,5 @@
+import logging
+import time
 import uuid
 
 from sqlalchemy import func, select
@@ -7,6 +9,9 @@ from app.models.project import Project
 from app.models.script_version import ScriptVersion
 from app.providers.llm.base import LLMProvider
 from app.schemas.script import GeneratedScript
+from app.services import generation_log
+
+logger = logging.getLogger(__name__)
 
 NARRATION_WORDS_PER_MINUTE = 130  # typical speaking pace for explainer narration
 
@@ -50,7 +55,13 @@ TOPIC>>>
 
 def generate_script(db: Session, provider: LLMProvider, project: Project) -> ScriptVersion:
     prompt = build_prompt(project)
+    run_dir = generation_log.new_run_dir(project.id, "script")
+    generation_log.save(run_dir, "prompt.txt", prompt)
+    started = time.monotonic()
     generated: GeneratedScript = provider.generate_structured(prompt, GeneratedScript)
+    logger.info("Script for project %s: %s replied in %.1fs, saved to %s",
+                project.id, provider.last_model_used, time.monotonic() - started, run_dir)
+    generation_log.save(run_dir, "script.json", generated.model_dump())
 
     next_version = (
         db.execute(

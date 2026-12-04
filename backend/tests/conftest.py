@@ -10,6 +10,8 @@ os.environ.setdefault(
     "DATABASE_URL", "postgresql+psycopg://localhost:5432/animora_test"
 )
 os.environ.setdefault("CLERK_FRONTEND_API_URL", "https://test-frontend.clerk.accounts.dev")
+# The API tests feed one canned reply per call, which matches the single-prompt pipeline.
+os.environ.setdefault("SCRIPT_PIPELINE", "single")
 
 from app.core import auth  # noqa: E402
 from tests.auth_helpers import FakeJWKSClient  # noqa: E402

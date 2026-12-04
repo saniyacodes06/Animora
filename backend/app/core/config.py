@@ -1,3 +1,4 @@
+import os
 from functools import lru_cache
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -24,11 +25,19 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.8-flash"
     # Used in order if the main model is overloaded or unavailable. Comma-separated.
     gemini_fallback_models: str = "gemini-3.7-flash,gemini-3.6-flash,gemini-3.5-flash-lite"
-    llm_timeout_seconds: int = 45
+    llm_timeout_seconds: int = 25  # per attempt; a stuck model trips the circuit breaker and the next one is tried
+    # minimal | low | medium | high. Gemini's default thinks for a long time; low is enough for scripts.
+    gemini_thinking_level: str = "low"
+    gemini_requests_per_minute: int = 5  # client-side limit per model (free tier: 5); 0 turns it off
+    # "chain": research, story, script, visual and critic stages (v2). "single": one prompt (v1), for comparison.
+    script_pipeline: str = "chain"
     # Where rendered MP4 files are written. Git-ignored; use object storage in production.
     media_dir: str = "media"
     # GCS bucket for finished MP4s. Empty means keep files locally (tests and offline dev).
     gcs_bucket: str = ""
+    # Service account / ADC JSON for Google Cloud clients (TTS, Storage).
+    google_application_credentials: str = ""
+    google_cloud_project: str = ""
 
     @property
     def cors_origins(self) -> list[str]:
@@ -37,4 +46,9 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    settings = Settings()
+    # Google client libraries read this from os.environ, not from backend/.env.
+    for name in ("google_application_credentials", "google_cloud_project"):
+        if value := getattr(settings, name):
+            os.environ.setdefault(name.upper(), value)
+    return settings
