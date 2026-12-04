@@ -26,11 +26,14 @@ const LENGTH_SECONDS: Record<string, number> = { "60 seconds": 60, "90 seconds":
 const label = (map: Record<string, string>, code: string) =>
   Object.keys(map).find((k) => map[k] === code) ?? code;
 
-function toBackendProject(body: { title: string; topic: string; settings: VideoSettings }) {
+export type SourceMode = "topic" | "script" | "spec";
+
+function toBackendProject(body: { title: string; topic: string; settings: VideoSettings; sourceMode?: SourceMode }) {
   const s = body.settings;
   return {
     title: body.title,
     topic: body.topic,
+    source_mode: body.sourceMode ?? "topic",
     template_id: s.templateId ?? "template1",
     language: LANGUAGE_CODE[s.language ?? "English"] ?? "en",
     duration_seconds: LENGTH_SECONDS[s.length ?? "90 seconds"] ?? 90,
@@ -67,6 +70,7 @@ export type Project = {
 export type ScriptVersion = {
   id: string | number;
   version?: number;
+  origin?: "ai" | "user" | "user+ai";
   content: unknown; // normalised by toScenes()
   created_at?: string;
 };
@@ -75,10 +79,24 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     message: string,
+    /** The backend's structured detail, e.g. { code: "language_mismatch", detected, selected } or { errors: [...] }. */
+    public detail?: Record<string, unknown>,
   ) {
     super(message);
   }
 }
+
+/** What the backend found in a pasted script before anything is made. */
+export type TextCheck = {
+  errors: string[];
+  title: string;
+  scenes: { narration: string; hint: string | null }[];
+  detected_language: "en" | "hi" | "mr" | null;
+  estimated_seconds: number | null;
+  numbers: string[];
+};
+
+export type PolishSuggestion = { scene: number; before: string; after: string; why: string };
 
 export function useAnimoraApi() {
   const { getToken } = useAuth();
@@ -109,13 +127,19 @@ export function useAnimoraApi() {
       }
       if (!res.ok) {
         let message = `Request failed (HTTP ${res.status})`;
+        let detail: Record<string, unknown> | undefined;
         try {
           const body = await res.json();
           if (typeof body?.detail === "string") message = body.detail;
+          else if (body?.detail && typeof body.detail === "object") {
+            detail = body.detail;
+            if (Array.isArray(body.detail.errors)) message = body.detail.errors.join("\n");
+            else if (typeof body.detail.message === "string") message = body.detail.message;
+          }
         } catch {
           /* not JSON */
         }
-        throw new ApiError(res.status, message);
+        throw new ApiError(res.status, message, detail);
       }
       return (res.status === 204 ? undefined : await res.json()) as T;
     }
@@ -127,13 +151,47 @@ export function useAnimoraApi() {
         ),
       getProject: async (id: string) =>
         fromBackendProject(await request<Record<string, unknown>>(`/projects/${encodeURIComponent(id)}`)),
-      createProject: async (body: { title: string; topic: string; settings: VideoSettings }) =>
+      createProject: async (body: { title: string; topic: string; settings: VideoSettings; sourceMode?: SourceMode }) =>
         fromBackendProject(
           await request<Record<string, unknown>>("/projects", {
             method: "POST",
             body: JSON.stringify(toBackendProject(body)),
           }),
         ),
+      updateProject: async (id: string, patch: Record<string, unknown>) =>
+        fromBackendProject(
+          await request<Record<string, unknown>>(`/projects/${encodeURIComponent(id)}`, {
+            method: "PATCH",
+            body: JSON.stringify(patch),
+          }),
+        ),
+      /** Errors, detected language, estimated length and stated numbers for a pasted script. No AI. */
+      checkText: (id: string, text: string, mode: "script" | "spec") =>
+        request<TextCheck>(`/projects/${encodeURIComponent(id)}/script/check-text`, {
+          method: "POST",
+          body: JSON.stringify({ text, mode }),
+        }),
+      /** Makes the script from pasted text. 409 with detail.code "language_mismatch" asks the user first. */
+      fromText: (id: string, text: string, mode: "script" | "spec", keepLanguage = false) =>
+        request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/from-text`, {
+          method: "POST",
+          body: JSON.stringify({ text, mode, keep_language: keepLanguage }),
+        }),
+      suggestPolish: (id: string, text: string) =>
+        request<PolishSuggestion[]>(`/projects/${encodeURIComponent(id)}/script/suggest`, {
+          method: "POST",
+          body: JSON.stringify({ text, mode: "script" }),
+        }),
+      specPrompt: async (templateId: string, language: string) =>
+        (await request<{ prompt: string }>(
+          `/templates/${encodeURIComponent(templateId)}/spec-prompt?language=${encodeURIComponent(language)}`,
+        )).prompt,
+      /** Saves one scene's narration and slots as a new script version. */
+      editScene: (id: string, index: number, body: { narration?: string; slots?: Record<string, string> }) =>
+        request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/scenes/${index}`, {
+          method: "PATCH",
+          body: JSON.stringify(body),
+        }),
       generateScript: (id: string) =>
         request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/generate`, { method: "POST" }),
       /** Latest script, or null when the project has none yet. */
@@ -201,6 +259,9 @@ export const formatTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Mat
 
 /** Expected scene count for a length setting, used for placeholders while generating. */
 export const expectedScenes = (length?: string) => (length?.startsWith("60") ? 4 : length?.startsWith("3") ? 10 : 6);
+
+export const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi", mr: "Marathi" };
+export const languageCode = (labelText: string) => LANGUAGE_CODE[labelText] ?? "en";
 
 export const settingsLine = (s: VideoSettings | null | undefined) =>
   [s?.length, s?.language, s?.audience, s?.level, s?.animationStyle].filter(Boolean).join(" · ");

@@ -39,10 +39,23 @@ MIN_RATE, MAX_RATE = 0.9, 1.2  # speaking rates that still sound natural
 MAX_EXTRA_HOLD = 1.5  # seconds a short video may hold each scene after its line
 
 
+def cuts(content: dict) -> int:
+    """Transitions in the video: one per scene change, except inside a run of flow scenes, which the
+    renderer plays as one clip (renderer/src/TemplateVideo.tsx, groups())."""
+    from app.video_templates import registry
+
+    try:
+        template = registry.get(content.get("templateId", ""))
+        flow = {t for t, sc in template.scenes.items() if any(layer.kind == "flow" for layer in sc.layers)}
+    except Exception:  # unknown template (tests): every scene change is a cut
+        flow = set()
+    types = [s.get("type") for s in content["scenes"]]
+    return sum(1 for a, b in zip(types, types[1:]) if not (a == b and a in flow))
+
+
 def video_seconds(content: dict) -> float:
     """Length of the rendered file: the scenes overlap by one transition at each cut."""
-    scenes = content["scenes"]
-    return sum(float(s["duration"]) for s in scenes) - TRANSITION_SECONDS * max(0, len(scenes) - 1)
+    return sum(float(s["duration"]) for s in content["scenes"]) - TRANSITION_SECONDS * cuts(content)
 
 
 def _synthesize_remote(text: str, language: str, rate: float = 1.0) -> bytes:
@@ -144,13 +157,16 @@ def narrate_template_script(content: dict, language: str, audio_dir: Path, targe
     longer after its line. content["lengthCheck"] records the result.
     """
     audio_dir.mkdir(parents=True, exist_ok=True)
+    content["language"] = language  # the renderer picks the template's fixed strings by it
     texts = [scene.get("narration", "").strip() for scene in content["scenes"]]
     table = pronunciations(language, content.get("pronunciations"))
     spoken = [spoken_text(t, table) for t in texts]
     planned = [float(scene["duration"]) for scene in content["scenes"]]
-    rate = 1.0
+    # A script voiced before keeps its rate, so an edit re-voices only the changed scene (the rest are cached).
+    rate = float(content.get("voiceRate") or 1.0)
     lengths = _voice_scenes(content, planned, texts, spoken, language, audio_dir, rate)
-    if not target_seconds:
+    if not target_seconds or content.get("voiceRate"):
+        content["voiceRate"] = rate
         return content
 
     total = video_seconds(content)
@@ -168,6 +184,7 @@ def narrate_template_script(content: dict, language: str, audio_dir: Path, targe
         for scene in content["scenes"]:
             scene["duration"] = float(scene["duration"]) + extra
         total = video_seconds(content)
+    content["voiceRate"] = rate
     content["lengthCheck"] = {
         "target": target_seconds, "seconds": round(total, 2), "rate": rate,
         "ok": abs(total - target_seconds) <= LENGTH_TOLERANCE * target_seconds,

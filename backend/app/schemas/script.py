@@ -1,6 +1,8 @@
 import uuid
 from datetime import datetime
 
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -29,5 +31,42 @@ class ScriptVersionRead(BaseModel):
     id: uuid.UUID
     version: int
     model: str
+    origin: str
     content: GeneratedScript | dict  # dict = a template script (see video_templates.validate_script)
     created_at: datetime
+
+
+UserMode = Literal["script", "spec"]
+
+
+class UserText(BaseModel):
+    """A pasted script (plain text) or scene spec (JSON). Limits are checked again after HTML is stripped."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=60_000)
+    mode: UserMode = "script"
+    keep_language: bool = False  # the user confirmed: make it in the project's language anyway
+
+
+class UserTextCheck(BaseModel):
+    errors: list[str]
+    title: str
+    scenes: list[dict]
+    detected_language: str | None
+    estimated_seconds: float | None
+    numbers: list[str]
+
+
+class PolishSuggestion(BaseModel):
+    scene: int
+    before: str
+    after: str
+    why: str
+
+
+class SceneEdit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    narration: str | None = Field(default=None, max_length=5000)
+    slots: dict[str, str] | None = None

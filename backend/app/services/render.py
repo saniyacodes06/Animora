@@ -54,4 +54,30 @@ def render_template_script(content: dict, output_dir: Path, name: str, audio_dir
     script_path.unlink(missing_ok=True)
     if result.returncode != 0 or not out.exists():
         raise RuntimeError(f"Remotion render failed: {(result.stderr or result.stdout).strip()[-400:]}")
+    normalize_loudness(out)
     return out
+
+
+# Shorts and Reels play at about -14 LUFS; quieter videos sound weak next to others in the feed.
+TARGET_LUFS = -14
+TRUE_PEAK = -1.5  # aims under the -1 dBTP limit: AAC encoding overshoots by a few tenths
+
+
+def normalize_loudness(path: Path) -> None:
+    """Two-pass ffmpeg loudnorm to TARGET_LUFS: measure, then one linear gain change (no pumping).
+    The video stream is copied, not re-encoded."""
+    target = f"I={TARGET_LUFS}:TP={TRUE_PEAK}:LRA=11"
+    measure = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(path), "-af", f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+        capture_output=True, text=True, timeout=REMOTION_TIMEOUT_SECONDS,
+    )
+    m = json.loads(measure.stderr[measure.stderr.rindex("{"):measure.stderr.rindex("}") + 1])
+    loud = path.with_suffix(".loud.mp4")
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+         "-af", f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
+                f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true",
+         str(loud)],
+        check=True, timeout=REMOTION_TIMEOUT_SECONDS,
+    )
+    loud.replace(path)

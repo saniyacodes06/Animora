@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { useAnimoraApi } from "@/lib/animora-api";
+import { PasteScript } from "./PasteScript";
 import { ArrowIcon, Card, DuoHeading, ErrorNote, FieldLabel, SelectField, Spinner } from "./ui";
 
 const MAX = 2000;
@@ -42,9 +43,12 @@ export function NewVideo() {
   const [style, setStyle] = useState<string>("Shapes");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [source, setSource] = useState<"topic" | "script">("topic");
+  const templateId = STYLES.find((s) => s.label === style)?.templateId;
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (source === "script") return; // the script tab has its own buttons
     if (!idea.trim()) {
       setError("Write an idea first, or pick one of the examples.");
       return;
@@ -52,7 +56,6 @@ export function NewVideo() {
     setBusy(true);
     setError(null);
     try {
-      const templateId = STYLES.find((s) => s.label === style)?.templateId;
       const project = await api.createProject({
         title: titleFrom(idea),
         topic: idea.trim(),
@@ -84,7 +87,20 @@ export function NewVideo() {
       {/* Idea + style */}
       <form onSubmit={onSubmit} className="flex flex-wrap items-start gap-6">
         <Card className="flex min-w-0 flex-[999_1_626px] flex-col gap-5">
-          <DuoHeading script="Your" title="Idea" />
+          <div role="tablist" aria-label="How to start" className="flex gap-1 self-start rounded-full bg-blush-soft p-1">
+            {(["topic", "script"] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={source === t} onClick={() => setSource(t)}
+                className={`min-h-10 cursor-pointer rounded-full px-4 text-[13px] font-semibold transition-colors ${
+                  source === t ? "bg-brand text-on-brand" : "text-brand-dark hover:bg-blush"}`}>
+                {t === "topic" ? "Describe a topic" : "Paste a script"}
+              </button>
+            ))}
+          </div>
+          <DuoHeading script="Your" title={source === "topic" ? "Idea" : "Script"} />
+          {source === "script" ? (
+            <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId }} onLanguage={setLanguage} />
+          ) : (
+          <>
           <label htmlFor="idea" className="text-sm text-muted-strong">
             What would you like to explain? A topic, a question, or a few sentences.
           </label>
@@ -123,6 +139,8 @@ export function NewVideo() {
             </span>
           </div>
           {error && <ErrorNote>{error}</ErrorNote>}
+          </>
+          )}
         </Card>
 
         <Card className="flex min-w-0 flex-[1_1_386px] flex-col gap-[18px]">
@@ -152,7 +170,7 @@ export function NewVideo() {
               );
             })}
           </div>
-          <button
+          {source === "topic" && <button
             type="submit"
             disabled={busy}
             className="mt-1.5 flex h-14 cursor-pointer items-center justify-center gap-2.5 rounded-full bg-brand text-base font-semibold text-on-brand transition-colors hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
@@ -166,7 +184,7 @@ export function NewVideo() {
                 Generate scenes <ArrowIcon />
               </>
             )}
-          </button>
+          </button>}
         </Card>
       </form>
 

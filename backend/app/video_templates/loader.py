@@ -82,6 +82,8 @@ def load_template(template_dir: Path) -> Template:
             for asset in (layer.src, layer.fallback, *(layer.choices or {}).values()):
                 if asset and not _safe_file(template_dir, asset):
                     problems.append(f"{where}: asset not found: {asset}")
+            if layer.text and layer.text.startswith("i18n:") and "en" not in manifest.strings.get(layer.text[5:], {}):
+                problems.append(f"{where}: string '{layer.text[5:]}' needs an 'en' entry in manifest.strings")
             for style in (layer.style, layer.highlight.style if layer.highlight else None):
                 if style and style not in manifest.styles:
                     problems.append(f"{where}: unknown style '{style}'")

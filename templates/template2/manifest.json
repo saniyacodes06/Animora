@@ -114,11 +114,11 @@
     "nodeLabel": {
       "font": "Animora Display",
       "weight": 800,
-      "size": 46,
-      "minSize": 30,
+      "size": 60,
+      "minSize": 40,
       "color": "#151515",
       "lineHeight": 1.1,
-      "align": "center"
+      "align": "left"
     },
     "panelTitle": {
       "font": "Animora Display",
@@ -167,5 +167,12 @@
   },
   "preview": "preview.png",
   "music": "music/bed.wav",
-  "prompt": "Teach like a patient friend. Plain words, no jargon unless you explain it. One idea per scene. Narration is spoken, 1 to 3 short sentences per scene."
+  "prompt": "Teach like a patient friend. Plain words, no jargon unless you explain it. One idea per scene. Narration is spoken, 1 to 3 short sentences per scene.",
+  "strings": {
+    "follow": {
+      "en": "Follow for more explainers",
+      "hi": "ऐसे और वीडियो के लिए फ़ॉलो करें",
+      "mr": "असे आणखी व्हिडिओ पाहण्यासाठी फॉलो करा"
+    }
+  }
 }

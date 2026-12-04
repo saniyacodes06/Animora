@@ -1,3 +1,5 @@
+import html
+import json
 import logging
 import time
 
@@ -15,7 +17,7 @@ from app.pipeline.chain import (
     run_chain,
 )
 from app.providers.llm.base import LLMProvider
-from app.services import generation_log
+from app.services import generation_log, user_scripts
 from app.video_templates import ScriptValidationError, build_prompt, build_response_schema, registry, validate_script
 
 logger = logging.getLogger(__name__)
@@ -95,17 +97,109 @@ def generate_template_script(db: Session, provider: LLMProvider, project: Projec
     if warnings:
         logger.info("Script warnings: %s", warnings)
     generation_log.save(run_dir, "script.json", clean)
+    return save_version(db, project, clean, provider.last_model_used, "ai")
 
+
+def save_version(db: Session, project: Project, content: dict, model: str, origin: str) -> ScriptVersion:
     next_version = db.execute(
         select(func.coalesce(func.max(ScriptVersion.version), 0)).where(ScriptVersion.project_id == project.id)
     ).scalar_one() + 1
-    version = ScriptVersion(
-        project_id=project.id,
-        version=next_version,
-        content=clean,
-        model=provider.last_model_used,
-    )
+    version = ScriptVersion(project_id=project.id, version=next_version, content=content, model=model, origin=origin)
     db.add(version)
     db.commit()
     db.refresh(version)
     return version
+
+
+def template_of(project: Project):
+    template = registry.get(project.template_id) if project.template_id else None
+    if template is None:
+        raise UnknownTemplateError("Pick a video template first.")
+    return template
+
+
+def check_user_text(project: Project, text: str, mode: str) -> dict:
+    """What the user sees before anything is made: errors, the detected language, the estimated length
+    and the numbers the script states. No AI call."""
+    template = template_of(project)
+    out = {"errors": [], "title": "", "scenes": [], "detected_language": None, "estimated_seconds": None, "numbers": []}
+    try:
+        if mode == "spec":
+            spec = user_scripts.parse_spec(text, template)
+            narrations = [sc["narration"] for sc in spec["scenes"]]
+            types = [sc["type"] for sc in spec["scenes"]]
+            out["title"] = spec["title"]
+            out["scenes"] = [{"narration": n, "hint": t} for n, t in zip(narrations, types)]
+        else:
+            parsed = user_scripts.parse_script(user_scripts.clean_text(text), template, project.language)
+            narrations = [sc["narration"] for sc in parsed["scenes"]]
+            types = None
+            out["title"] = parsed["title"]
+            out["scenes"] = parsed["scenes"]
+    except user_scripts.UserScriptError as exc:
+        out["errors"] = exc.errors
+        return out
+    joined = " ".join(narrations)
+    out["detected_language"] = user_scripts.detect_language(joined)
+    out["estimated_seconds"] = user_scripts.estimate_seconds(narrations, project.language, template, types)
+    out["numbers"] = user_scripts.stated_numbers(joined)
+    return out
+
+
+def create_from_user_text(db: Session, provider: LLMProvider, project: Project, text: str, mode: str,
+                          keep_language: bool) -> ScriptVersion:
+    """A pasted script (the AI directs the screen, one call) or a pasted spec (no AI). The user's narration
+    reaches the voice unchanged. Raises LanguageMismatch when the text is not in the project's language."""
+    template = template_of(project)
+    run_dir = generation_log.new_run_dir(project.id, f"script-{mode}")
+    generation_log.save(run_dir, "input.txt", text)
+    if mode == "spec":
+        clean = user_scripts.parse_spec(text, template)
+        narrations = [sc["narration"] for sc in clean["scenes"]]
+    else:
+        parsed = user_scripts.parse_script(user_scripts.clean_text(text), template, project.language)
+        narrations = [sc["narration"] for sc in parsed["scenes"]]
+    detected = user_scripts.detect_language(" ".join(narrations))
+    if detected != project.language and not keep_language:
+        raise LanguageMismatch(detected, project.language)
+
+    project.source_mode = mode
+    project.source_text = text
+    if mode == "spec":
+        generation_log.save(run_dir, "script.json", clean)
+        return save_version(db, project, clean, "user", "user")
+    clean = user_scripts.direct(provider, project, template, parsed, run_dir)
+    return save_version(db, project, clean, provider.last_model_used, "user+ai")
+
+
+def edit_scene(db: Session, project: Project, base: ScriptVersion, index: int, narration: str | None,
+               slots: dict | None) -> ScriptVersion:
+    """One scene changed by the user, as a new version. Only that scene is checked strictly; the stored
+    voice rate carries over, so only that scene is voiced again."""
+    template = template_of(project)
+    content = json.loads(json.dumps(base.content))
+    scenes = content.get("scenes") or []
+    if not 0 <= index < len(scenes):
+        raise user_scripts.UserScriptError([f"There is no scene {index + 1}."])
+    if narration is not None:
+        scenes[index]["narration"] = user_scripts.clean_text(narration)
+    if slots is not None:
+        scenes[index]["slots"] = {k: html.unescape(user_scripts.TAG.sub("", str(v))) for k, v in slots.items()}
+    try:
+        validate_script(template, content, strict=True)
+    except ScriptValidationError as exc:
+        mine = [e for e in exc.errors if e.startswith(f"Scene {index + 1} ")]
+        if mine:
+            raise user_scripts.UserScriptError(mine) from exc
+    clean, _ = validate_script(template, content)
+    for key in ("voiceRate",):
+        if key in base.content:
+            clean[key] = base.content[key]
+    origin = "user" if base.origin == "user" else "user+ai"
+    return save_version(db, project, clean, base.model, origin)
+
+
+class LanguageMismatch(Exception):
+    def __init__(self, detected: str, selected: str):
+        self.detected, self.selected = detected, selected
+        super().__init__(f"The script looks like {detected}, but the project language is {selected}.")

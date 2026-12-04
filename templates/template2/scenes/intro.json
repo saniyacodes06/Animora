@@ -54,12 +54,24 @@
     },
     {
       "kind": "image",
+      "src": "components/icon-card.svg",
+      "box": [
+        50,
+        640,
+        580,
+        580
+      ],
+      "enter": "zoom-in",
+      "delay": 0.1
+    },
+    {
+      "kind": "image",
       "slot": "visual",
       "box": [
-        150,
-        580,
-        680,
-        680
+        175,
+        760,
+        330,
+        330
       ],
       "fallback": "components/screen.svg",
       "hint": "2 to 4 word image search keyword for the main object",
