@@ -14,10 +14,11 @@ import re
 import time
 from pathlib import Path
 
+from app.core.config import get_settings
 from app.pipeline import gates
 from app.providers.llm.base import LLMError, LLMProvider
 from app.services import generation_log
-from app.services.narration import PAD_SECONDS, TRANSITION_SECONDS
+from app.services.narration import PAD_SECONDS, TRANSITION_SECONDS, VOICES
 from app.services.narration import pronunciations as narration_table
 from app.video_templates import ScriptValidationError, Template, validate_script
 from app.video_templates.ai_schema import describe_scenes, slot_properties  # noqa: F401
@@ -25,9 +26,8 @@ from app.video_templates.ai_schema import describe_scenes, slot_properties  # no
 logger = logging.getLogger(__name__)
 PROMPTS = Path(__file__).parent / "prompts"
 
-# Spoken words per second for the Chirp 3 HD voices, measured from rendered clips (words / audio
-# seconds): en 2.53 and hi 3.01 on 4 Dec. ponytail: mr is a guess until a Marathi run is measured.
-WORDS_PER_SECOND = {"en": 2.5, "hi": 3.0, "mr": 2.7}
+# Spoken words per second of each language's voice, from settings.speech_rates (measured per voice).
+WORDS_PER_SECOND = {lang: get_settings().speech_rates.get(voice, 2.5) for lang, voice in VOICES.items()}
 SECONDS_PER_SCENE = 6
 AUDIENCE_HINTS = {
     "general": "curious adults with no background in the subject",
@@ -162,6 +162,15 @@ def _beat_plan(template: Template, beats: list[dict]) -> str:
     return "\n".join(lines)
 
 
+# Chain step name (as in the generation folder) -> the STAGE_MODELS setting it uses.
+STAGE_KEYS = (("research", "research"), ("story", "story"), ("write", "script"), ("direct", "director"),
+              ("critic", "critic"), ("repair", "repair"), ("polish", "repair"), ("suggest", "repair"))
+
+
+def stage_key(stage: str) -> str:
+    return next((key for part, key in STAGE_KEYS if part in stage), stage)
+
+
 def _fill(name: str, **values) -> str:
     """Replace {key} for the given keys only, so cue markers like {{c1}} and JSON braces stay as they are."""
     text = (PROMPTS / f"{name}.txt").read_text(encoding="utf-8")
@@ -190,8 +199,12 @@ def _merge(items: list[dict], fixes: list[dict], key: str) -> list[dict]:
 
 
 class Chain:
-    def __init__(self, provider: LLMProvider, project, template: Template, run_dir: Path):
+    def __init__(self, provider: LLMProvider, project, template: Template, run_dir: Path,
+                 stage_models: dict[str, list[str]] | None = None):
         self.provider = provider
+        # Per-stage model lists: the argument (model comparisons) or STAGE_MODELS.
+        self.stage_models = get_settings().stage_models if stage_models is None else stage_models
+        self.usage: list[dict] = []
         self.project = project
         self.template = template
         self.run_dir = run_dir
@@ -220,12 +233,30 @@ class Chain:
         generation_log.save(self.run_dir, f"{stage}-prompt.txt", prompt)
         started = time.monotonic()
         self.calls += 1
-        reply = self.provider.generate_json(prompt, schema, thinking=thinking)
+        models = self.stage_models.get(stage_key(stage))
+        reply = self.provider.generate_json(prompt, schema, thinking=thinking, **({"models": models} if models else {}))
         took = time.monotonic() - started
         self.timings[stage] = round(took, 1)
         logger.info("Chain %s: %s replied in %.1fs", stage, self.provider.last_model_used, took)
         generation_log.save(self.run_dir, f"{stage}-reply.json", reply)
+        self._log_usage(stage, took)
         return reply
+
+    def _log_usage(self, stage: str, seconds: float) -> None:
+        """Tokens, cost and seconds per stage, into usage.json in the generation folder."""
+        model = self.provider.last_model_used
+        tokens = dict(getattr(self.provider, "last_usage", None) or {})
+        price = get_settings().model_prices.get(model)
+        cost = None
+        if price and tokens:
+            cost = round((tokens.get("input", 0) * price[0] + (tokens.get("output", 0) + tokens.get("thinking", 0)) * price[1]) / 1e6, 6)
+        self.usage.append({"stage": stage, "setting": stage_key(stage), "model": model, "seconds": round(seconds, 1),
+                           "tokens": tokens, "cost_usd": cost})
+        generation_log.save(self.run_dir, "usage.json", self.usage)
+
+    def cost(self) -> float | None:
+        costs = [u["cost_usd"] for u in self.usage]
+        return round(sum(costs), 6) if costs and None not in costs else None
 
     def ask_optional(self, stage: str, prompt: str, schema: dict) -> dict:
         """For the critic, repair and polish: if the AI is down, ship the draft rather than nothing."""
@@ -441,7 +472,7 @@ class Chain:
             "ships_clean": bool(scores) and all(v >= SCORE_TO_SHIP for v in scores.values()) and not left,
             "repair_issues": fixes, "polished": polished, "issues_left": left,
             "hooks": hooks, "best_hook": best,
-            "calls": self.calls, "timings": self.timings, "total_seconds": round(time.monotonic() - started, 1),
+            "calls": self.calls, "timings": self.timings, "usage": self.usage, "cost_usd": self.cost(), "total_seconds": round(time.monotonic() - started, 1),
             "written": written,
         }
         generation_log.save(self.run_dir, "summary.json", summary)
@@ -505,6 +536,7 @@ class Chain:
         return reply
 
 
-def run_chain(provider: LLMProvider, project, template: Template, run_dir: Path) -> dict:
+def run_chain(provider: LLMProvider, project, template: Template, run_dir: Path,
+              stage_models: dict[str, list[str]] | None = None) -> dict:
     """Returns the raw script (title + scenes) for validate_script()."""
-    return Chain(provider, project, template, run_dir).run()
+    return Chain(provider, project, template, run_dir, stage_models).run()

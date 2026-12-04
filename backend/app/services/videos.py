@@ -84,7 +84,9 @@ def run_video_job(job_id: uuid.UUID) -> None:
             audio_dir = output_dir / "audio"
             # Only AI scripts are held to the target length; a user's script is as long as its words.
             target = project.duration_seconds if script.origin == "ai" else None
-            content = narration.narrate_template_script(copy.deepcopy(script.content), project.language, audio_dir, target)
+            content = copy.deepcopy(script.content)
+            content["userPronunciations"] = project.pronunciations or []  # the user's list beats lexicon and AI
+            content = narration.narrate_template_script(content, project.language, audio_dir, target)
             if "voiceRate" not in script.content:  # later edits of this script reuse the rate (and the cached clips)
                 script.content = {**script.content, "voiceRate": content["voiceRate"]}
                 db.commit()

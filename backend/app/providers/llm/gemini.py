@@ -73,6 +73,7 @@ class GeminiProvider:
         self._models = list(models)
         self.model = self._models[0]  # the model we prefer; fallbacks are used only if needed
         self.last_model_used = self.model  # set after each successful call
+        self.last_usage: dict[str, int] = {}  # tokens of the last successful call
         self._client = genai.Client(
             api_key=api_key,
             # The SDK expects milliseconds.
@@ -86,18 +87,21 @@ class GeminiProvider:
     def generate_structured(self, prompt: str, response_model: type[T]) -> T:
         return self._call(prompt, response_model)
 
-    def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None) -> dict:
-        """thinking overrides the provider's thinking level for this call (minimal | low | medium | high)."""
-        return self._call(prompt, json_schema, parse=lambda text: _parse_json(text), thinking=thinking)
+    def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None,
+                      models: list[str] | None = None) -> dict:
+        """thinking overrides the provider's thinking level for this call (minimal | low | medium | high);
+        models overrides the model list (with its fallbacks) for this call."""
+        return self._call(prompt, json_schema, parse=lambda text: _parse_json(text), thinking=thinking, models=models)
 
-    def _call(self, prompt: str, schema, parse=None, thinking: str | None = None):
+    def _call(self, prompt: str, schema, parse=None, thinking: str | None = None, models: list[str] | None = None):
         deadline = self._clock() + TOTAL_BUDGET_SECONDS
         last_error: Exception | None = None
         thinking_config = types.ThinkingConfig(thinking_level=thinking.upper()) if thinking else self._thinking
         # Unhealthy models (overloaded, out of quota or timed out recently) go last, as a last resort.
         now = self._clock()
-        healthy = [m for m in self._models if _unhealthy.get(m, now) <= now]
-        models = healthy + [m for m in self._models if m not in healthy]
+        wanted = list(models or self._models)
+        healthy = [m for m in wanted if _unhealthy.get(m, now) <= now]
+        models = healthy + [m for m in wanted if m not in healthy]
 
         for model in models:
             for attempt in range(1, ATTEMPTS_PER_MODEL + 1):
@@ -117,10 +121,16 @@ class GeminiProvider:
                             thinking_config=thinking_config,
                         ),
                     )
-                    if model != self.model:
+                    if model != wanted[0]:
                         logger.info("Script generated with fallback model %s", model)
                     result = parse(response.text) if parse else self._parse(response.text, schema)
                     self.last_model_used = model
+                    usage = getattr(response, "usage_metadata", None)
+                    self.last_usage = {
+                        "input": getattr(usage, "prompt_token_count", None) or 0,
+                        "output": getattr(usage, "candidates_token_count", None) or 0,
+                        "thinking": getattr(usage, "thoughts_token_count", None) or 0,
+                    }
                     _unhealthy.pop(model, None)
                     logger.info("Gemini %s answered in %.1fs", model, self._clock() - started)
                     return result

@@ -36,7 +36,15 @@ REMOTION_TIMEOUT_SECONDS = 900
 
 
 def render_template_script(content: dict, output_dir: Path, name: str, audio_dir: Path | None = None) -> Path:
-    """Render a template script (templateId + scenes) to MP4 with the Remotion renderer."""
+    """Render a template script (templateId + scenes) to MP4 from cached scene clips: only scenes that
+    changed since a previous render are drawn again (see app/services/segments.py)."""
+    from app.services import segments
+
+    return segments.render(content, output_dir, name, audio_dir)[0]
+
+
+def render_template_script_full(content: dict, output_dir: Path, name: str, audio_dir: Path | None = None) -> Path:
+    """The whole video in one Remotion render, no cache. For comparing against the segmented path."""
     output_dir.mkdir(parents=True, exist_ok=True)
     script_path = output_dir / f"{name}-script.json"
     script_path.write_text(json.dumps(content), encoding="utf-8")
@@ -63,21 +71,35 @@ TARGET_LUFS = -14
 TRUE_PEAK = -1.5  # aims under the -1 dBTP limit: AAC encoding overshoots by a few tenths
 
 
-def normalize_loudness(path: Path) -> None:
-    """Two-pass ffmpeg loudnorm to TARGET_LUFS: measure, then one linear gain change (no pumping).
-    The video stream is copied, not re-encoded."""
-    target = f"I={TARGET_LUFS}:TP={TRUE_PEAK}:LRA=11"
-    measure = subprocess.run(
-        ["ffmpeg", "-hide_banner", "-i", str(path), "-af", f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+def _integrated_lufs(path: Path) -> float:
+    out = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", str(path), "-af", f"loudnorm=I={TARGET_LUFS}:TP={TRUE_PEAK}:print_format=json",
+         "-f", "null", "-"],
         capture_output=True, text=True, timeout=REMOTION_TIMEOUT_SECONDS,
-    )
-    m = json.loads(measure.stderr[measure.stderr.rindex("{"):measure.stderr.rindex("}") + 1])
+    ).stderr
+    return float(json.loads(out[out.rindex("{"):out.rindex("}") + 1])["input_i"])
+
+
+LOUDNESS_TOLERANCE = 0.5  # LU
+
+
+def normalize_loudness(path: Path) -> None:
+    """A fixed gain to TARGET_LUFS with a peak limiter after it, measured again and corrected (at most
+    twice, always from the original audio). loudnorm's own second pass falls back to dynamic mode, and
+    stops short of the target, whenever the loudness range is over its limit, which a voice with music
+    between lines often is; the limiter also takes back a little, which the correction makes up for.
+    The video stream is copied."""
+    gain = TARGET_LUFS - _integrated_lufs(path)
+    limit = 10 ** (TRUE_PEAK / 20)
     loud = path.with_suffix(".loud.mp4")
-    subprocess.run(
-        ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-         "-af", f"loudnorm={target}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}"
-                f":measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true",
-         str(loud)],
-        check=True, timeout=REMOTION_TIMEOUT_SECONDS,
-    )
+    for _ in range(3):
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-y", "-i", str(path), "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+             "-af", f"volume={gain:.2f}dB,alimiter=limit={limit:.4f}:attack=5:release=50:level=false", str(loud)],
+            check=True, timeout=REMOTION_TIMEOUT_SECONDS,
+        )
+        miss = TARGET_LUFS - _integrated_lufs(loud)
+        if abs(miss) <= LOUDNESS_TOLERANCE:
+            break
+        gain += miss
     loud.replace(path)

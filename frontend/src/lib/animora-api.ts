@@ -98,6 +98,9 @@ export type TextCheck = {
 
 export type PolishSuggestion = { scene: number; before: string; after: string; why: string };
 
+/** A term and how the voice says it. source: who decided (the user, the language lexicon, the AI, or spelled out). */
+export type PronunciationRow = { term: string; spoken: string; source: "you" | "lexicon" | "ai" | "spelled" };
+
 export function useAnimoraApi() {
   const { getToken } = useAuth();
   // Keep the returned object stable even if getToken's identity changes between
@@ -192,6 +195,30 @@ export function useAnimoraApi() {
           method: "PATCH",
           body: JSON.stringify(body),
         }),
+      /** Terms to check in the text (or the latest script when text is omitted). */
+      detectPronunciations: (id: string, text?: string) =>
+        request<PronunciationRow[]>(`/projects/${encodeURIComponent(id)}/pronunciations/detect`, {
+          method: "POST",
+          body: JSON.stringify({ text: text ?? null }),
+        }),
+      /** Replaces the project's own entries (max 50). */
+      savePronunciations: (id: string, entries: { term: string; spoken: string }[]) =>
+        request<{ term: string; spoken: string }[]>(`/projects/${encodeURIComponent(id)}/pronunciations`, {
+          method: "PUT",
+          body: JSON.stringify(entries),
+        }),
+      /** The voice saying one spoken form, as an object URL to play. */
+      previewPronunciation: async (id: string, spoken: string) => {
+        const token = await tokenRef.current();
+        if (!token) throw new ApiError(401, "Please sign in to continue.");
+        const res = await fetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/pronunciations/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ spoken }),
+        });
+        if (!res.ok) throw new ApiError(res.status, "Couldn't play the preview.");
+        return URL.createObjectURL(await res.blob());
+      },
       generateScript: (id: string) =>
         request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/generate`, { method: "POST" }),
       /** Latest script, or null when the project has none yet. */
