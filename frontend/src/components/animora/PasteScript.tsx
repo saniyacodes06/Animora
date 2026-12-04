@@ -14,6 +14,7 @@ import {
 import { ArrowIcon, ErrorNote, Spinner } from "./ui";
 
 const MAX_CHARS = 50_000; // the backend also caps 1,500 words and 50 KB after stripping HTML
+const MAX_WORDS = 1500;
 const SCRIPT_PLACEHOLDER = `Title: Why your chatbot guesses
 
 Your chatbot isn't lying. It's guessing.
@@ -60,6 +61,8 @@ export function PasteScript({
   const [copied, setCopied] = useState(false);
 
   const language = languageCode(settings.language ?? "English");
+  const words = text.trim() ? text.trim().split(/\s+/).length : 0;
+  const tooLong = words > MAX_WORDS;
   const stale = !check || checkedText !== text;
   const mismatch = check?.detected_language && check.detected_language !== language && !keepLanguage ? check.detected_language : null;
   const canMake = !stale && !!check && check.errors.length === 0 && !mismatch && (numbersOk || !check.numbers.length);
@@ -186,7 +189,9 @@ export function PasteScript({
           mode === "spec" ? "font-mono text-[13px] leading-normal" : "text-[16px] leading-[1.6]"
         }`}
       />
-      <span className="self-end text-[13px] text-muted tabular-nums">{text.trim() ? text.trim().split(/\s+/).length : 0}/1500 words</span>
+      <span aria-live="polite" className={`self-end text-[13px] tabular-nums ${tooLong ? "font-semibold text-brand" : "text-muted"}`}>
+        {words}/{MAX_WORDS} words{tooLong && ` · ${words - MAX_WORDS} over the limit`}
+      </span>
 
       {check && !stale && check.errors.length > 0 && (
         <div role="alert" className="flex flex-col gap-1.5 rounded-xl border border-brand/30 bg-blush-pale px-4 py-3 text-sm text-brand-dark">
@@ -255,7 +260,7 @@ export function PasteScript({
       {error && <ErrorNote>{error}</ErrorNote>}
 
       <div className="flex flex-wrap gap-2.5">
-        <button type="button" onClick={runCheck} disabled={!text.trim() || !!busy}
+        <button type="button" onClick={runCheck} disabled={!text.trim() || tooLong || !!busy}
           className={`${action} ${stale ? "bg-brand text-on-brand hover:bg-brand-dark" : "border-[1.5px] border-brand text-brand hover:bg-blush"}`}>
           {busy === "check" ? <><Spinner size={16} /> Checking…</> : check && stale ? "Check again" : "Check script"}
         </button>

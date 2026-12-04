@@ -32,7 +32,7 @@ type Phase = "loading" | "generating" | "ready" | "empty" | "error";
  * (up to ~90 s), so while it runs the progress bar eases toward 92% and the
  * scene list shows placeholders. When the script arrives every scene is Ready.
  */
-export function Studio({ editHref }: { editHref?: (id: string) => string }) {
+export function Studio() {
   const { id } = useParams<{ id: string }>();
   const search = useSearchParams();
   const router = useRouter();
@@ -142,12 +142,6 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap gap-2.5">
-            <Link
-              href={editHref ? editHref(id) : `/projects/${id}`}
-              className="flex h-12 items-center rounded-full border-[1.5px] border-brand px-5 text-sm font-semibold text-brand no-underline transition-colors hover:bg-blush"
-            >
-              Edit script
-            </Link>
             <a
               href="#render"
               aria-disabled={!ready}
