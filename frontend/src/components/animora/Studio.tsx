@@ -7,6 +7,7 @@ import {
   expectedScenes,
   formatTime,
   settingsLine,
+  sourceOf,
   toScenes,
   useAnimoraApi,
   type ChatState,
@@ -212,6 +213,12 @@ export function Studio() {
             {project?.title ?? (phase === "loading" ? " " : "Untitled")}
           </h1>
           <p className="mt-2 mb-0 text-sm text-muted">{settingsLine(project?.settings, template?.manifest.name)}</p>
+          {sourceOf(project) && (
+            <p className="mt-1.5 mb-0 flex items-center gap-1.5 text-xs text-muted">
+              <span className="rounded-full bg-blush-pale px-2 py-0.5 font-semibold text-brand">Source</span>
+              <span className="truncate">Built from {sourceOf(project)}</span>
+            </p>
+          )}
         </div>
         <div className="flex flex-col items-end gap-2">
           <div className="flex flex-wrap gap-2.5">
@@ -282,7 +289,10 @@ export function Studio() {
         <StartCard
           topic={project?.topic ?? ""}
           onStart={async (topic) => {
-            if (topic !== project?.topic) setProject(await api.updateProject(id, { topic }));
+            if (topic !== project?.topic) {
+              const named = project?.title === "Untitled video" ? { title: topic.split("\n")[0].slice(0, 60) } : {};
+              setProject(await api.updateProject(id, { topic, ...named }));
+            }
             await generate();
           }}
         />

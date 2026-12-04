@@ -2,7 +2,8 @@ import uuid
 
 from typing import Annotated
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response, status
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -10,7 +11,7 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate
-from app.services import narration, pronunciation_list
+from app.services import narration, pronunciation_list, sources
 from app.services import projects as project_service
 from app.services import scripts as script_service
 from app.video_templates import registry
@@ -135,3 +136,86 @@ def preview_pronunciation(
     if not spoken:
         raise HTTPException(status_code=422, detail="Nothing to say.")
     return Response(content=narration.synthesize(spoken, project.language), media_type="audio/mpeg")
+
+
+# Source documents ---------------------------------------------------------------------------------------
+
+class SourceUrl(BaseModel):
+    url: str = Field(min_length=4, max_length=2000)
+
+
+class SourceRead(BaseModel):
+    title: str
+    origin: str
+    chars: int
+    preview: str
+
+
+def _attach_source(db: Session, project, title: str, origin: str, text: str) -> SourceRead:
+    """The project is now built from this document: research reads it instead of the model's memory."""
+    project.source_mode = "document"
+    project.source_text = sources.stored(title, origin, text)
+    if not project.topic.strip():
+        project.topic = f"Explain: {title}"[:2000]
+    if project.title in ("", "Untitled video"):
+        project.title = title[:120]
+    db.commit()
+    return SourceRead(title=title, origin=origin, chars=len(text), preview=text[:600])
+
+
+async def _read_limited(request: Request, limit: int) -> bytes:
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise HTTPException(status_code=413, detail="The PDF is larger than 15 MB.")
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > limit:
+            raise HTTPException(status_code=413, detail="The PDF is larger than 15 MB.")
+    return bytes(data)
+
+
+@router.put("/{project_id}/source/pdf", response_model=SourceRead)
+async def attach_pdf(
+    project_id: uuid.UUID,
+    request: Request,
+    filename: str = Query(default="document.pdf", max_length=200),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Send the PDF itself as the request body (Content-Type: application/pdf)."""
+    project = _get_owned_project(db, user, project_id)
+    data = await _read_limited(request, sources.MAX_PDF_BYTES)
+    try:
+        title, text = await run_in_threadpool(sources.pdf_text, data, filename)
+    except sources.SourceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _attach_source(db, project, title, filename, text)
+
+
+@router.put("/{project_id}/source/url", response_model=SourceRead)
+def attach_url(
+    project_id: uuid.UUID,
+    data: SourceUrl,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    project = _get_owned_project(db, user, project_id)
+    try:
+        title, text = sources.url_text(data.url)
+    except sources.SourceError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return _attach_source(db, project, title, data.url.strip(), text)
+
+
+@router.delete("/{project_id}/source", status_code=status.HTTP_204_NO_CONTENT)
+def detach_source(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    project = _get_owned_project(db, user, project_id)
+    if project.source_mode == "document":
+        project.source_mode, project.source_text = "topic", ""
+        db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

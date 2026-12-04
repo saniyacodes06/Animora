@@ -39,7 +39,10 @@ export function NewVideo() {
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [source, setSource] = useState<"topic" | "script">("topic");
+  const [source, setSource] = useState<"topic" | "document" | "script">("topic");
+  const [docKind, setDocKind] = useState<"pdf" | "url">("pdf");
+  const [file, setFile] = useState<File | null>(null);
+  const [url, setUrl] = useState("");
   const style = templates?.find((t) => t.id === templateId)?.name;
   useEffect(() => {
     listTemplates().then(setTemplates, () => setTemplates([]));
@@ -62,9 +65,36 @@ export function NewVideo() {
     }
   }
 
+  /** A project whose research reads the PDF or page; the idea box becomes an optional focus. */
+  async function startFromDocument() {
+    if (docKind === "pdf" && !file) return setError("Choose a PDF first.");
+    if (docKind === "url" && !url.trim()) return setError("Paste a link first.");
+    if (file && file.size > 15 * 1024 * 1024) return setError("The PDF is larger than 15 MB.");
+    setBusy(true);
+    setError(null);
+    let projectId: string | null = null;
+    try {
+      const project = await api.createProject({
+        title: "Untitled video",
+        topic: idea.trim(),
+        sourceMode: "document",
+        settings: { language, length, audience, level, animationStyle: style, templateId },
+      });
+      projectId = String(project.id);
+      if (docKind === "pdf") await api.attachPdf(projectId, file!);
+      else await api.attachUrl(projectId, url.trim());
+      router.push(`/videos/${projectId}?generate=1`);
+    } catch (err) {
+      if (projectId) api.deleteProject(projectId).catch(() => undefined); // don't leave an empty video behind
+      setError(err instanceof Error ? err.message : "Something went wrong. Try again.");
+      setBusy(false);
+    }
+  }
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
     if (source === "script") return; // the script tab has its own buttons
+    if (source === "document") return startFromDocument();
     if (!idea.trim()) {
       setError("Write an idea first, or pick one of the examples.");
       return;
@@ -104,16 +134,21 @@ export function NewVideo() {
       <form onSubmit={onSubmit} className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <Card className="flex min-w-0 flex-col gap-5">
           <div role="tablist" aria-label="How to start" className="flex gap-1 self-start rounded-full bg-blush-soft p-1">
-            {(["topic", "script"] as const).map((t) => (
+            {(["topic", "document", "script"] as const).map((t) => (
               <button key={t} type="button" role="tab" aria-selected={source === t} onClick={() => setSource(t)}
                 className={`min-h-10 cursor-pointer rounded-full px-4 text-[13px] font-semibold transition-colors ${
                   source === t ? "bg-brand text-on-brand" : "text-brand-dark hover:bg-blush"}`}>
-                {t === "topic" ? "Describe a topic" : "Paste a script"}
+                {t === "topic" ? "Describe a topic" : t === "document" ? "PDF or link" : "Paste a script"}
               </button>
             ))}
           </div>
-          <DuoHeading script="Your" title={source === "topic" ? "Idea" : "Script"} />
-          {source === "script" ? (
+          <DuoHeading script="Your" title={source === "topic" ? "Idea" : source === "document" ? "Source" : "Script"} />
+          {source === "document" ? (
+            <DocumentSource kind={docKind} onKind={(k) => { setDocKind(k); setError(null); }}
+              file={file} onFile={(f) => { setFile(f); setError(null); }}
+              url={url} onUrl={(u) => { setUrl(u); setError(null); }}
+              focus={idea} onFocus={(f) => setIdea(f.slice(0, MAX))} error={error} />
+          ) : source === "script" ? (
             <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId }} onLanguage={setLanguage} />
           ) : (
           <>
@@ -199,7 +234,7 @@ export function NewVideo() {
               );
             })}
           </div>
-          {source === "topic" && <button
+          {source !== "script" && <button
             type="submit"
             disabled={busy}
             className="mt-auto flex h-14 cursor-pointer items-center justify-center gap-2.5 rounded-full bg-brand text-base font-semibold text-on-brand transition-colors hover:bg-brand-dark disabled:cursor-wait disabled:opacity-70"
@@ -259,5 +294,67 @@ function HeroArt() {
         </div>
       </div>
     </div>
+  );
+}
+
+function DocumentSource({ kind, onKind, file, onFile, url, onUrl, focus, onFocus, error }: {
+  kind: "pdf" | "url"; onKind: (k: "pdf" | "url") => void;
+  file: File | null; onFile: (f: File | null) => void;
+  url: string; onUrl: (u: string) => void;
+  focus: string; onFocus: (f: string) => void;
+  error: string | null;
+}) {
+  const [over, setOver] = useState(false);
+  return (
+    <>
+      <span className="text-sm text-muted-strong">
+        Animora reads the document and builds the video from its facts, not from the AI&apos;s memory.
+      </span>
+      <div role="radiogroup" aria-label="Source type" className="grid grid-cols-2 gap-2.5">
+        {(["pdf", "url"] as const).map((k) => (
+          <button key={k} type="button" role="radio" aria-checked={kind === k} onClick={() => onKind(k)}
+            className={`min-h-11 cursor-pointer rounded-xl border-[1.5px] text-[13px] font-semibold transition-colors ${
+              kind === k ? "border-brand bg-blush-pale text-brand" : "border-line-strong bg-paper text-muted-strong hover:border-brand"}`}>
+            {k === "pdf" ? "Upload a PDF" : "Paste a link"}
+          </button>
+        ))}
+      </div>
+      {kind === "pdf" ? (
+        <label
+          onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setOver(false);
+            const f = e.dataTransfer.files[0];
+            if (f) onFile(f);
+          }}
+          className={`flex min-h-40 cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border-[1.5px] border-dashed p-6 text-center transition-colors xl:min-h-48 ${
+            over ? "border-brand bg-blush-pale" : "border-line-strong bg-paper hover:border-brand"}`}>
+          <input type="file" accept="application/pdf,.pdf" className="sr-only"
+            onChange={(e) => onFile(e.target.files?.[0] ?? null)} />
+          {file ? (
+            <>
+              <strong className="text-sm text-ink">{file.name}</strong>
+              <span className="text-xs text-muted">{(file.size / 1024 / 1024).toFixed(1)} MB · click to choose another</span>
+            </>
+          ) : (
+            <>
+              <strong className="text-sm text-brand">Drop a PDF here, or click to choose</strong>
+              <span className="text-xs text-muted">Up to 15 MB. Text PDFs only: scanned pages can&apos;t be read yet.</span>
+            </>
+          )}
+        </label>
+      ) : (
+        <input type="url" inputMode="url" value={url} onChange={(e) => onUrl(e.target.value)} maxLength={2000}
+          placeholder="https://en.wikipedia.org/wiki/Retrieval-augmented_generation"
+          className="h-14 w-full rounded-2xl border-[1.5px] border-line bg-paper px-[18px] text-[15px] text-ink placeholder:text-muted/70 focus:border-brand focus:shadow-[0_0_0_3px_rgba(179,25,31,.15)] focus:outline-none" />
+      )}
+      <label htmlFor="focus" className="text-sm text-muted-strong">What should the video focus on? <span className="text-muted">(optional)</span></label>
+      <input id="focus" value={focus} onChange={(e) => onFocus(e.target.value)}
+        placeholder="For example: just the three steps of how it works"
+        className="h-12 w-full rounded-2xl border-[1.5px] border-line bg-paper px-[18px] text-[15px] text-ink placeholder:text-muted/70 focus:border-brand focus:outline-none" />
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </>
   );
 }

@@ -41,6 +41,9 @@ export function AniAi() {
   }, [api, id]);
 
   async function newChat() {
+    // An untitled video has had no message yet (the first one names it): reuse it instead of piling up empties.
+    const unused = projects?.find((p) => p.title === "Untitled video" && !p.topic);
+    if (unused) return router.push(`/ani-ai/${unused.id}`);
     setCreating(true);
     setError(null);
     try {

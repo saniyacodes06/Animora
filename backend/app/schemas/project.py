@@ -11,7 +11,7 @@ Language = Literal["en", "hi", "mr"]  # English, Hindi, Marathi
 AspectRatio = Literal["16:9"]
 VisualStyle = Literal["clean"]
 ProjectStatus = Literal["draft", "archived"]
-SourceMode = Literal["topic", "script", "spec"]
+SourceMode = Literal["topic", "script", "spec", "document"]
 MAX_PRONUNCIATIONS = 50
 
 

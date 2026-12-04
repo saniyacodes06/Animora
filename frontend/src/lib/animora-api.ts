@@ -26,7 +26,14 @@ const LENGTH_SECONDS: Record<string, number> = { "60 seconds": 60, "90 seconds":
 const label = (map: Record<string, string>, code: string) =>
   Object.keys(map).find((k) => map[k] === code) ?? code;
 
-export type SourceMode = "topic" | "script" | "spec";
+export type SourceMode = "topic" | "script" | "spec" | "document";
+
+/** A PDF or web page the video is built from. */
+export type SourceInfo = { title: string; origin: string; chars: number; preview: string };
+
+/** "Source: <title> (<origin>)", the first line the backend stores, or null. */
+export const sourceOf = (p: { source_mode?: string; source_text?: string } | null | undefined) =>
+  p?.source_mode === "document" && p.source_text?.startsWith("Source: ") ? p.source_text.split("\n", 1)[0].slice(8) : null;
 
 /** The template a new video uses unless the user picks another: "Learning" (whiteboard explainer). */
 export const DEFAULT_TEMPLATE = "template2";
@@ -64,6 +71,8 @@ export type Project = {
   id: string | number;
   title: string;
   topic: string | null;
+  source_mode?: SourceMode;
+  source_text?: string;
   status: "draft" | "archived";
   settings: VideoSettings | null;
   created_at?: string;
@@ -286,6 +295,20 @@ export function useAnimoraApi() {
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't load the video.");
         return URL.createObjectURL(await res.blob());
+      },
+      /** Build the video from a PDF: research reads it instead of the model's memory. */
+      attachPdf: (id: string, file: File) =>
+        request<SourceInfo>(`/projects/${encodeURIComponent(id)}/source/pdf?filename=${encodeURIComponent(file.name)}`, {
+          method: "PUT",
+          body: file,
+          headers: { "Content-Type": "application/pdf" },
+        }),
+      /** Build the video from a web page (or an online PDF). */
+      attachUrl: (id: string, url: string) =>
+        request<SourceInfo>(`/projects/${encodeURIComponent(id)}/source/url`, { method: "PUT", body: JSON.stringify({ url }) }),
+      deleteProject: async (id: string) => {
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
+        if (!res.ok && res.status !== 404) throw new ApiError(res.status, "Couldn't delete the video.");
       },
       chatState: (id: string) => request<ChatState>(`/projects/${encodeURIComponent(id)}/chat`),
       /** Script mode: edits (or the first draft when baseVersionId is null). */

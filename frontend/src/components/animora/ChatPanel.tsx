@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, useAnimoraApi, type ChatMode, type ChatState, type ChatTurn } from "@/lib/animora-api";
 import { ErrorNote, Spinner } from "./ui";
@@ -133,7 +134,7 @@ export function ChatPanel({
             <span className="flex items-center gap-2 text-[15px] font-bold text-ink">
               Ani-AI
               {expandHref && (
-                <a href={expandHref} className="text-xs font-medium text-muted no-underline hover:text-brand">Open full screen ↗</a>
+                <Link href={expandHref} className="text-xs font-medium text-muted no-underline hover:text-brand">Open full screen ↗</Link>
               )}
             </span>
             <span className="truncate text-xs text-muted">{hint}</span>
