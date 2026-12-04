@@ -7,7 +7,7 @@
     { "kind": "text", "slot": "headline", "style": "title", "box": [70, 640, 940, 520],
       "maxChars": 60, "hint": "The takeaway or what to watch next", "enter": "slide-up" },
     { "kind": "text", "text": "No opinions. Just the facts.", "style": "tag", "box": [190, 1240, 700, 70], "enter": "fade", "delay": 0.3 },
-    { "kind": "text", "text": "Follow for more", "style": "subhead", "box": [90, 1470, 900, 90], "enter": "fade", "delay": 0.45 },
+    { "kind": "text", "text": "i18n:follow", "style": "subhead", "box": [90, 1470, 900, 90], "enter": "fade", "delay": 0.45 },
     { "kind": "text", "text": "@animora", "style": "small", "box": [90, 1570, 900, 50], "enter": "fade", "delay": 0.5 }
   ]
 }

@@ -54,7 +54,7 @@
     },
     {
       "kind": "text",
-      "text": "Follow for more explainers",
+      "text": "i18n:follow",
       "style": "small",
       "box": [
         90,

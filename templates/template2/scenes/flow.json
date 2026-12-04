@@ -3,7 +3,7 @@
   "purpose": "One step of a process, shown as a diagram of 3 to 4 icon nodes joined by arrows. Consecutive mechanism steps share one diagram; each scene lights up its own step and the camera moves to it.",
   "duration": { "min": 4, "max": 8 },
   "layers": [
-    { "kind": "image", "src": "backgrounds/room.svg", "box": [0, 0, 1080, 1920] },
+    { "kind": "image", "src": "backgrounds/room-plain.svg", "box": [0, 0, 1080, 1920] },
     { "kind": "text", "slot": "tag", "style": "pill", "box": [140, 110, 800, 84], "maxChars": 24,
       "hint": "Step label in the video's language. Example: Step 2", "enter": "fade" },
     { "kind": "text", "slot": "headline", "style": "headline", "box": [50, 210, 980, 250], "maxChars": 36,

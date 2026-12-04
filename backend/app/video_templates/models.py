@@ -64,6 +64,9 @@ class Manifest(_Strict):
     preview: str | None = None
     # Optional looping background track inside the pack, e.g. "music/bed.mp3". Ducked under the voice.
     music: str | None = None
+    # Fixed text in the video's language: a layer with "text": "i18n:follow" shows strings["follow"][language],
+    # falling back to "en".
+    strings: dict[str, dict[str, str]] = {}
 
 
 class Highlight(_Strict):

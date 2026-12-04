@@ -28,5 +28,6 @@
   "rules": { "minScenes": 4, "maxScenes": 14, "first": "cover", "last": "outro" },
   "preview": "preview.png",
   "music": "music/bed.wav",
+  "strings": { "follow": { "en": "Follow for more", "hi": "और जानने के लिए फ़ॉलो करें", "mr": "अधिक माहितीसाठी फॉलो करा" } },
   "prompt": "Neutral news tone: facts only, no opinions, no hype. Headlines are short and punchy. Narration is spoken, 1 to 3 sentences per scene."
 }

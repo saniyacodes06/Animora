@@ -3,7 +3,7 @@
   "purpose": "Two things side by side (before vs after, closed book vs open book) with a verdict. Use it where the main idea or analogy is introduced.",
   "duration": { "min": 5, "max": 8 },
   "layers": [
-    { "kind": "image", "src": "backgrounds/room.svg", "box": [0, 0, 1080, 1920] },
+    { "kind": "image", "src": "backgrounds/room-plain.svg", "box": [0, 0, 1080, 1920] },
     { "kind": "text", "slot": "tag", "style": "pill", "box": [140, 110, 800, 84], "maxChars": 24,
       "hint": "Short label. Example: The difference", "enter": "fade" },
     { "kind": "text", "slot": "headline", "style": "headline", "box": [50, 210, 980, 250], "maxChars": 36,
