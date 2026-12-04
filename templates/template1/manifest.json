@@ -7,7 +7,10 @@
   "fonts": [
     { "family": "Animora Display", "src": "fonts/Inter-Black.otf", "weight": 900 },
     { "family": "Animora Display", "src": "fonts/Inter-ExtraBold.otf", "weight": 800 },
-    { "family": "Animora Display", "src": "fonts/Inter-SemiBold.otf", "weight": 600 }
+    { "family": "Animora Display", "src": "fonts/Inter-SemiBold.otf", "weight": 600 },
+    { "family": "Animora Devanagari", "src": "fonts/NotoSansDevanagari-Variable.ttf", "weight": 600 },
+    { "family": "Animora Devanagari", "src": "fonts/NotoSansDevanagari-Variable.ttf", "weight": 800 },
+    { "family": "Animora Devanagari", "src": "fonts/NotoSansDevanagari-Variable.ttf", "weight": 900 }
   ],
   "styles": {
     "kicker":    { "font": "Animora Display", "weight": 600, "size": 26, "color": "rgba(255,255,255,0.85)", "letterSpacing": 0.3, "align": "center", "transform": "uppercase" },
@@ -22,7 +25,8 @@
     "small":     { "font": "Animora Display", "weight": 600, "size": 28, "color": "rgba(255,255,255,0.7)", "align": "center" }
   },
   "scenes": ["cover", "point", "stat", "outro"],
-  "rules": { "minScenes": 4, "maxScenes": 8, "first": "cover", "last": "outro" },
+  "rules": { "minScenes": 4, "maxScenes": 14, "first": "cover", "last": "outro" },
   "preview": "preview.png",
-  "prompt": "Neutral news tone: facts only, no opinions, no hype. Headlines are short and punchy. Narration is spoken English, 1 to 3 sentences per scene."
+  "music": "music/bed.wav",
+  "prompt": "Neutral news tone: facts only, no opinions, no hype. Headlines are short and punchy. Narration is spoken, 1 to 3 sentences per scene."
 }
