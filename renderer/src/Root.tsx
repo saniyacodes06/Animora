@@ -1,16 +1,15 @@
 import { Composition, type CalculateMetadataFunction } from "remotion";
-import { TemplateVideo, type VideoProps } from "./TemplateVideo";
+import { TemplateVideo, totalFrames, type VideoProps } from "./TemplateVideo";
 
 // Frame count, size and fps come from the script and template, so one composition serves every template.
 const calculateMetadata: CalculateMetadataFunction<VideoProps> = ({ props }) => {
   const { manifest } = props.template;
   const fps = manifest.canvas.fps;
-  const durationInFrames = props.script.scenes.reduce((sum, s) => sum + Math.round(s.duration * fps), 0);
   return {
     fps,
     width: manifest.canvas.width,
     height: manifest.canvas.height,
-    durationInFrames: Math.max(1, durationInFrames),
+    durationInFrames: totalFrames(props.script, fps),
   };
 };
 
