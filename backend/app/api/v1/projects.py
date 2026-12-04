@@ -8,10 +8,12 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.providers.llm.base import LLMError, LLMProvider
+from app.providers.llm.factory import get_llm_provider
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate
-from app.services import narration, pronunciation_list, sources
+from app.services import growth, narration, pronunciation_list, sources
 from app.services import projects as project_service
 from app.services import scripts as script_service
 from app.video_templates import registry
@@ -219,3 +221,56 @@ def detach_source(
         project.source_mode, project.source_text = "topic", ""
         db.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+# After the video ----------------------------------------------------------------------------------------
+
+class SocialPost(BaseModel):
+    platform: str
+    title: str
+    text: str
+    hashtags: list[str]
+
+
+class TopicIdea(BaseModel):
+    topic: str
+    why: str
+
+
+def _growth_call(user: User, call):
+    try:
+        growth.check_rate(user.id)
+        return call()
+    except growth.GrowthRateLimited as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except LLMError as exc:
+        raise HTTPException(status_code=502, detail="The AI service is busy. Try again in a minute.") from exc
+
+
+@router.post("/ideas", response_model=list[TopicIdea])
+def topic_ideas(
+    language: str = Query(default="en", pattern="^(en|hi|mr)$"),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: LLMProvider = Depends(get_llm_provider),
+):
+    """What to make next, built on the user's past videos."""
+    projects = project_service.list_projects(db, user.id)
+    return _growth_call(user, lambda: growth.next_topics(provider, projects, language))
+
+
+@router.post("/{project_id}/social", response_model=list[SocialPost])
+def social_posts(
+    project_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    provider: LLMProvider = Depends(get_llm_provider),
+):
+    """Ready-to-paste posts for YouTube Shorts, Instagram Reels and LinkedIn, from the current script."""
+    project = _get_owned_project(db, user, project_id)
+    script = script_service.latest_script(db, project.id)
+    if script is None or not isinstance(script.content, dict):
+        raise HTTPException(status_code=422, detail="Write the script first.")
+    return _growth_call(user, lambda: growth.social_posts(provider, project, script.content))

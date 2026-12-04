@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { IdeasCard } from "./Growth";
 import { useEffect, useMemo, useState } from "react";
 import { toScenes, useAnimoraApi, type Project } from "@/lib/animora-api";
 import { ErrorNote, Spinner } from "./ui";
@@ -109,6 +110,8 @@ export function MyVideos() {
           ))}
         </div>
       )}
+
+      {videos && filter === "All" && <IdeasCard />}
 
       {videos && shown.length === 0 && (
         <div className="flex min-h-[320px] flex-1 flex-col items-center justify-center gap-2.5 rounded-3xl border-[1.5px] border-dashed border-line-strong bg-card px-6 py-12 text-center">

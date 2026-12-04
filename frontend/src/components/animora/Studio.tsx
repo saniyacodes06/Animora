@@ -20,6 +20,7 @@ import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
 import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
 import { VideoPanel } from "./VideoPanel";
+import { SharePanel } from "./Growth";
 import { ChatPanel } from "./ChatPanel";
 import { SceneDiffView } from "./SceneDiffView";
 import { PronunciationList } from "./PronunciationList";
@@ -406,6 +407,9 @@ export function Studio() {
         <section id="render" className="scroll-mt-6">
           <VideoPanel projectId={id} onDone={refreshChat} />
         </section>
+      )}
+      {ready && (
+        <SharePanel projectId={id} />
       )}
     </main>
   );

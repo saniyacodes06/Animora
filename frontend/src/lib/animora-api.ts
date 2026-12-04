@@ -28,6 +28,9 @@ const label = (map: Record<string, string>, code: string) =>
 
 export type SourceMode = "topic" | "script" | "spec" | "document";
 
+export type SocialPost = { platform: "youtube" | "instagram" | "linkedin"; title: string; text: string; hashtags: string[] };
+export type TopicIdea = { topic: string; why: string };
+
 /** A PDF or web page the video is built from. */
 export type SourceInfo = { title: string; origin: string; chars: number; preview: string };
 
@@ -310,6 +313,10 @@ export function useAnimoraApi() {
         const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}`, { method: "DELETE" });
         if (!res.ok && res.status !== 404) throw new ApiError(res.status, "Couldn't delete the video.");
       },
+      /** Ready-to-paste posts for YouTube Shorts, Instagram Reels and LinkedIn. */
+      socialPosts: (id: string) => request<SocialPost[]>(`/projects/${encodeURIComponent(id)}/social`, { method: "POST" }),
+      /** What to make next, from the user's past videos. */
+      topicIdeas: (language = "en") => request<TopicIdea[]>(`/projects/ideas?language=${language}`, { method: "POST" }),
       chatState: (id: string) => request<ChatState>(`/projects/${encodeURIComponent(id)}/chat`),
       /** Script mode: edits (or the first draft when baseVersionId is null). */
       chatSend: (id: string, message: string, baseVersionId: string | null) =>

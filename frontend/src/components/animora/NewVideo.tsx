@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { listTemplates, templateAssetUrl, type TemplateSummary } from "@/features/video-templates/api";
 import { DEFAULT_TEMPLATE, useAnimoraApi } from "@/lib/animora-api";
@@ -29,7 +29,8 @@ function titleFrom(idea: string) {
 export function NewVideo() {
   const api = useAnimoraApi();
   const router = useRouter();
-  const [idea, setIdea] = useState("");
+  const search = useSearchParams();
+  const [idea, setIdea] = useState(() => (search.get("topic") ?? "").slice(0, MAX)); // from "What to make next"
   const [language, setLanguage] = useState<string>("English");
   const [length, setLength] = useState<string>("90 seconds");
   const [audience, setAudience] = useState<string>("Everyone");
