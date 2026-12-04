@@ -108,14 +108,18 @@ def word_starts(text: str, seconds: float) -> list[float]:
 LEXICON_DIR = Path(__file__).resolve().parents[1] / "pipeline" / "lexicon"
 
 
-def pronunciations(language: str, from_script: list[dict] | None = None) -> dict[str, str]:
-    """Term -> spoken form. The script writer's choices first, the per-language lexicon over them,
-    so a fix made once in lexicon/{language}.json always wins."""
-    table = {p["term"]: p["spoken"] for p in from_script or [] if p.get("term") and p.get("spoken")}
+def lexicon(language: str) -> dict[str, str]:
     path = LEXICON_DIR / f"{language}.json"
-    if path.is_file():
-        table.update(json.loads(path.read_text(encoding="utf-8")))
-    return table
+    return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+
+def pronunciations(language: str, from_script: list[dict] | None = None, from_user: list[dict] | None = None) -> dict[str, str]:
+    """Term -> spoken form. Priority: the project's own entries > the language lexicon > the AI's
+    suggestions, so a fix made once in lexicon/{language}.json beats the AI, and the user beats both."""
+    def table_of(entries):
+        return {p["term"]: p["spoken"] for p in entries or [] if p.get("term") and p.get("spoken")}
+
+    return {**table_of(from_script), **lexicon(language), **table_of(from_user)}
 
 
 def spoken_text(text: str, table: dict[str, str]) -> str:
@@ -159,7 +163,7 @@ def narrate_template_script(content: dict, language: str, audio_dir: Path, targe
     audio_dir.mkdir(parents=True, exist_ok=True)
     content["language"] = language  # the renderer picks the template's fixed strings by it
     texts = [scene.get("narration", "").strip() for scene in content["scenes"]]
-    table = pronunciations(language, content.get("pronunciations"))
+    table = pronunciations(language, content.get("pronunciations"), content.get("userPronunciations"))
     spoken = [spoken_text(t, table) for t in texts]
     planned = [float(scene["duration"]) for scene in content["scenes"]]
     # A script voiced before keeps its rate, so an edit re-voices only the changed scene (the rest are cached).

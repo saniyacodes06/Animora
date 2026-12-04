@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
@@ -30,6 +31,8 @@ class Project(Base):
     # the AI directs the screen) or a pasted scene spec (no AI). source_text keeps what was pasted.
     source_mode: Mapped[str] = mapped_column(String(8), default="topic", server_default="topic")
     source_text: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # The user's pronunciation list: [{"term": "RAG", "spoken": "rag"}], at most 50. Beats the lexicon and the AI.
+    pronunciations: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

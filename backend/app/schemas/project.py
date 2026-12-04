@@ -12,6 +12,16 @@ AspectRatio = Literal["16:9"]
 VisualStyle = Literal["clean"]
 ProjectStatus = Literal["draft", "archived"]
 SourceMode = Literal["topic", "script", "spec"]
+MAX_PRONUNCIATIONS = 50
+
+
+class Pronunciation(BaseModel):
+    """One entry of the user's list: how the voice says a term. Plain text only (HTML is stripped)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    term: str = Field(min_length=1, max_length=40)
+    spoken: str = Field(min_length=1, max_length=80)
 
 MIN_DURATION_SECONDS = 30
 MAX_DURATION_SECONDS = 180  # 3 minutes
@@ -63,6 +73,7 @@ class ProjectRead(ProjectSettings):
     topic: str
     source_mode: SourceMode
     source_text: str
+    pronunciations: list[Pronunciation] = []
     status: ProjectStatus
     created_at: datetime
     updated_at: datetime

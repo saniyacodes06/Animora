@@ -1,5 +1,8 @@
 // Renders one template script to MP4. Called by the backend:
 //   node render.mjs <script.json> <output.mp4> [audio-dir]
+//   node render.mjs --segments <script.json> <jobs.json>
+// The second form renders frame ranges of the same video, muted, one MP4 per job
+// (jobs.json: [{ "start": first frame, "end": last frame + 1, "out": path }]). The backend joins them.
 // The script JSON is the template script (ScriptContent) written by the backend.
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, cpSync } from "node:fs";
@@ -7,7 +10,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, selectComposition } from "@remotion/renderer";
+import { openBrowser, renderMedia, selectComposition } from "@remotion/renderer";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const templatesDir = resolve(process.env.TEMPLATES_DIR ?? join(here, "..", "templates"));
@@ -70,7 +73,8 @@ function loadTemplate(templateId) {
   return { manifest, scenes };
 }
 
-const [scriptPath, outputPath, audioDir] = process.argv.slice(2);
+const segmentMode = process.argv[2] === "--segments";
+const [scriptPath, outputPath, audioDir] = process.argv.slice(segmentMode ? 3 : 2);
 if (!scriptPath || !outputPath) {
   console.error("usage: node render.mjs <script.json> <output.mp4> [audio-dir]");
   process.exit(2);
@@ -79,6 +83,7 @@ if (!scriptPath || !outputPath) {
 const script = JSON.parse(readFileSync(scriptPath, "utf8"));
 // Narration goes in as data URLs, so the cached bundle never has to change per video.
 for (const scene of script.scenes) {
+  if (segmentMode) delete scene.audio; // segments are muted; the backend builds the audio track
   if (!scene.audio || !audioDir) continue;
   const file = join(audioDir, basename(scene.audio));
   if (existsSync(file)) scene.audio = `data:audio/mpeg;base64,${readFileSync(file).toString("base64")}`;
@@ -88,6 +93,32 @@ const inputProps = { script, template: loadTemplate(script.templateId) };
 
 const serveUrl = await ensureBundle();
 const composition = await selectComposition({ serveUrl, id: "Video", inputProps });
+
+if (segmentMode) {
+  const jobs = JSON.parse(readFileSync(outputPath, "utf8"));
+  const browser = await openBrowser("chrome"); // one browser for every segment
+  try {
+    for (const job of jobs) {
+      await renderMedia({
+        composition,
+        serveUrl,
+        codec: "h264",
+        muted: true,
+        frameRange: [job.start, job.end - 1],
+        outputLocation: job.out,
+        inputProps,
+        overwrite: true,
+        puppeteerInstance: browser,
+        logLevel: "error",
+      });
+      console.log(job.out);
+    }
+  } finally {
+    await browser.close({ silent: true });
+  }
+  process.exit(0);
+}
+
 await renderMedia({
   composition,
   serveUrl,

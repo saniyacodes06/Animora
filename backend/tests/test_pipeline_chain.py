@@ -1,6 +1,8 @@
 """The v2 prompt chain with a fake LLM: stage order, gates, the repair round, polish and flow diagrams.
 No database needed."""
 
+import json
+
 import copy
 import uuid
 from types import SimpleNamespace
@@ -234,3 +236,24 @@ def test_pose_never_three_times_in_a_row_in_the_renderer_input():
     poses = [s["slots"].get("pose") for s in clean["scenes"]]
     assert all(not (poses[i] == poses[i - 1] == poses[i - 2]) for i in range(2, len(poses))), poses
     assert any("three times in a row" in w for w in warnings)
+
+
+def test_each_stage_uses_its_own_models_and_logs_usage(tmp_path, monkeypatch):
+    class Priced(StageProvider):
+        last_usage = {"input": 1000, "output": 200, "thinking": 300}
+
+        def generate_json(self, prompt, json_schema, thinking=None, models=None):
+            reply = super().generate_json(prompt, json_schema, thinking)
+            self.calls[-1] = (*self.calls[-1], models)
+            return reply
+
+    from app.core.config import get_settings
+    monkeypatch.setitem(get_settings().model_prices, "fake-model", [1.0, 4.0])
+    provider = Priced(replies())
+    run_chain(provider, project(), registry.get("template1"), tmp_path,
+              {"story": ["strong", "flash"], "critic": ["judge"]})
+    assert {c[0]: c[3] for c in provider.calls} == {"research": None, "story": ["strong", "flash"], "write": None,
+                                                    "critic": ["judge"]}
+    usage = json.loads((tmp_path / "usage.json").read_text(encoding="utf-8"))
+    assert [u["setting"] for u in usage] == ["research", "story", "script", "critic"]
+    assert usage[0]["cost_usd"] == (1000 * 1.0 + 500 * 4.0) / 1e6

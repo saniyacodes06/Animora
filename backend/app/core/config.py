@@ -28,7 +28,24 @@ class Settings(BaseSettings):
     llm_timeout_seconds: int = 25  # per attempt; a stuck model trips the circuit breaker and the next one is tried
     # minimal | low | medium | high. Gemini's default thinks for a long time; low is enough for scripts.
     gemini_thinking_level: str = "low"
-    gemini_requests_per_minute: int = 5  # client-side limit per model (free tier: 5); 0 turns it off
+    gemini_requests_per_minute: int = 5
+    # Models per chain stage, each with its own fallback list, as JSON, e.g.
+    # STAGE_MODELS='{"story": ["gemini-3.8-pro", "gemini-3.8-flash"], "script": ["gemini-3.8-pro"]}'.
+    # Stages: research, story, script, director, critic, repair. A stage not listed uses GEMINI_MODEL and
+    # its fallbacks. The circuit breaker stays per model, so a model that is down is skipped in every stage.
+    stage_models: dict[str, list[str]] = {}
+    # USD per million tokens, [input, output] (thinking counts as output), for the cost in usage.json.
+    # e.g. MODEL_PRICES='{"gemini-3.8-flash": [0.3, 2.5]}'. A model not listed gets no cost.
+    model_prices: dict[str, list[float]] = {}  # client-side limit per model (free tier: 5); 0 turns it off
+    # Spoken words per second for each TTS voice (not per language: a new voice needs its own number).
+    # Measured with scripts/measure_speech_rate.py: the median of words / clip seconds over real clips.
+    # Override with SPEECH_RATES='{"<voice>": 2.6}' after re-measuring.
+    # 4 Dec: medians of 8 clips per voice from the RAG fixture renders, normalised to speaking rate 1.0.
+    speech_rates: dict[str, float] = {
+        "en-IN-Chirp3-HD-Charon": 2.84,
+        "hi-IN-Chirp3-HD-Achernar": 2.79,
+        "mr-IN-Chirp3-HD-Schedar": 2.43,
+    }
     # "chain": research, story, script, visual and critic stages (v2). "single": one prompt (v1), for comparison.
     script_pipeline: str = "chain"
     # Where rendered MP4 files are written. Git-ignored; use object storage in production.

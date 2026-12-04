@@ -16,6 +16,7 @@ import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
 import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
 import { VideoPanel } from "@/components/video-panel";
+import { PronunciationList } from "./PronunciationList";
 import { SceneEditor } from "./SceneEditor";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
 
@@ -290,6 +291,13 @@ export function Studio() {
             </div>
           </section>
         </div>
+      )}
+
+      {ready && (
+        <section className="rounded-[20px] border border-line bg-card px-6 py-[22px]">
+          {/* Re-detect after a scene edit changes the narration. */}
+          <PronunciationList key={scenes.map((s) => s.narration).join("|")} projectId={id} />
+        </section>
       )}
 
       {ready && (

@@ -11,6 +11,7 @@ import {
   type TextCheck,
   type VideoSettings,
 } from "@/lib/animora-api";
+import { PronunciationList } from "./PronunciationList";
 import { ArrowIcon, ErrorNote, Spinner } from "./ui";
 
 const MAX_CHARS = 50_000; // the backend also caps 1,500 words and 50 KB after stripping HTML
@@ -233,6 +234,12 @@ export function PasteScript({
               </span>
             </label>
           )}
+        </div>
+      )}
+
+      {projectId && check && !stale && check.errors.length === 0 && (
+        <div className="rounded-2xl border border-line bg-card px-5 py-4">
+          <PronunciationList projectId={projectId} text={checkedText} />
         </div>
       )}
 
