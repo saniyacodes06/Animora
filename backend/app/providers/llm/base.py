@@ -42,6 +42,8 @@ class LLMProvider(Protocol):
         """Return a validated instance of response_model, or raise an LLMError subclass."""
         ...
 
-    def generate_json(self, prompt: str, json_schema: dict) -> dict:
-        """Return the raw JSON object the model wrote for json_schema, or raise an LLMError subclass."""
+    def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None) -> dict:
+        """Return the raw JSON object the model wrote for json_schema, or raise an LLMError subclass.
+
+        thinking: optional per-call reasoning effort (minimal | low | medium | high)."""
         ...

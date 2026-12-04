@@ -14,5 +14,7 @@ def get_llm_provider() -> LLMProvider:
             api_key=settings.gemini_api_key,
             models=[settings.gemini_model, *fallbacks],
             timeout_seconds=settings.llm_timeout_seconds,
+            thinking_level=settings.gemini_thinking_level,
+            requests_per_minute=settings.gemini_requests_per_minute,
         )
     raise RuntimeError(f"Unknown LLM_PROVIDER: {settings.llm_provider!r}")

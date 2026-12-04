@@ -6,6 +6,7 @@ from app.providers.llm.base import (
     LLMRateLimitedError,
     LLMUnavailableError,
 )
+from app.providers.llm import gemini
 from app.providers.llm.gemini import GeminiProvider
 from app.schemas.script import GeneratedScript
 
@@ -14,6 +15,15 @@ VALID_JSON = (
     '"on_screen_points": ["RAG"]}]}'
 )
 MAIN, FALLBACK_1, FALLBACK_2 = "main-model", "fallback-1", "fallback-2"
+
+
+@pytest.fixture(autouse=True)
+def _fresh_circuit_breaker():
+    gemini._unhealthy.clear()
+    gemini._recent.clear()
+    yield
+    gemini._unhealthy.clear()
+    gemini._recent.clear()
 
 
 class _Response:
@@ -57,7 +67,7 @@ def make_provider(outcomes, models=(MAIN, FALLBACK_1, FALLBACK_2)):
     return provider, fake_models
 
 
-def server_error(code=503):
+def server_error(code=500):
     return genai_errors.ServerError(code, {"error": {"message": "busy", "status": "UNAVAILABLE"}}, None)
 
 
@@ -106,7 +116,7 @@ def test_overloaded_main_model_falls_back_to_next_model():
     result = provider.generate_structured("prompt", GeneratedScript)
 
     assert result.title == "RAG"
-    assert models.models_used == [MAIN, MAIN, FALLBACK_1]
+    assert models.models_used == [MAIN, FALLBACK_1, FALLBACK_2]
 
 
 def test_model_not_found_skips_straight_to_fallback():
@@ -151,13 +161,22 @@ def test_bad_request_is_not_retried_on_any_model():
     assert len(models.models_used) == 1
 
 
-def test_network_timeout_is_retried_then_falls_back():
-    provider, models = make_provider([TimeoutError("slow"), TimeoutError("slow"), VALID_JSON])
+def test_network_timeout_falls_back_at_once():
+    provider, models = make_provider([TimeoutError("slow"), VALID_JSON])
 
     result = provider.generate_structured("prompt", GeneratedScript)
 
     assert result.title == "RAG"
-    assert models.models_used == [MAIN, MAIN, FALLBACK_1]
+    assert models.models_used == [MAIN, FALLBACK_1]
+
+
+def test_circuit_breaker_skips_unhealthy_model_until_it_expires():
+    provider, models = make_provider([server_error(503), VALID_JSON, VALID_JSON, VALID_JSON])
+    provider.generate_structured("prompt", GeneratedScript)
+    provider.generate_structured("prompt", GeneratedScript)  # main is still unhealthy
+    provider._clock.now += gemini.UNHEALTHY_SECONDS + 1
+    provider.generate_structured("prompt", GeneratedScript)  # five minutes later main is tried again
+    assert models.models_used == [MAIN, FALLBACK_1, FALLBACK_1, MAIN]
 
 
 def test_total_time_budget_stops_further_attempts():
@@ -181,3 +200,20 @@ def test_total_time_budget_stops_further_attempts():
 def test_provider_requires_at_least_one_model():
     with pytest.raises(ValueError):
         GeminiProvider(api_key="k", models=[], timeout_seconds=5)
+
+
+def test_rate_limiter_waits_for_a_free_slot_instead_of_hitting_429():
+    provider, models = make_provider([VALID_JSON] * 3)
+    provider._rpm = 2
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        provider._clock.now += seconds
+
+    provider._sleep = sleep
+    for _ in range(3):
+        provider._clock.now += 1
+        provider.generate_structured("prompt", GeneratedScript)
+    assert models.models_used == [MAIN, MAIN, MAIN]
+    assert waits == [58]  # the third call (at t=3) waits until the first (t=1) is a minute old; waited for the first one to leave the one-minute window

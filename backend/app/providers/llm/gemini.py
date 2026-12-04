@@ -1,6 +1,8 @@
 import json
 import logging
+import threading
 import time
+from collections import deque
 from collections.abc import Callable, Sequence
 
 from google import genai
@@ -20,6 +22,19 @@ logger = logging.getLogger(__name__)
 ATTEMPTS_PER_MODEL = 2  # first try plus one retry for overload or timeouts
 TOTAL_BUDGET_SECONDS = 120  # hard cap so one click never waits for minutes
 RETRY_WAIT_SECONDS = 2
+UNHEALTHY_SECONDS = 300  # circuit breaker: an overloaded or timed-out model is skipped this long
+PER_MINUTE_SECONDS = 60  # ...or this long after a requests-per-minute quota error
+PER_DAY_SECONDS = 3600  # ...or this long after the daily quota ran out (it resets at midnight Pacific)
+
+# Model name -> clock time until which it is skipped. Shared by every provider in the process, so a
+# new request does not wait out a timeout another request just hit.
+# ponytail: in-process only; move to Redis if the backend runs as several workers.
+_unhealthy: dict[str, float] = {}
+
+# Model name -> clock times of its recent requests: a sliding-window rate limiter, so the app waits on
+# purpose instead of collecting 429s (the free tier allows 5 requests per minute per model).
+_recent: dict[str, deque] = {}
+_recent_lock = threading.Lock()
 
 
 def _parse_json(text: str | None) -> dict:
@@ -48,6 +63,8 @@ class GeminiProvider:
         api_key: str,
         models: Sequence[str],
         timeout_seconds: int,
+        thinking_level: str | None = None,
+        requests_per_minute: int = 0,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
     ):
@@ -61,23 +78,34 @@ class GeminiProvider:
             # The SDK expects milliseconds.
             http_options=types.HttpOptions(timeout=timeout_seconds * 1000),
         )
+        self._thinking = types.ThinkingConfig(thinking_level=thinking_level.upper()) if thinking_level else None
         self._sleep = sleep
+        self._rpm = requests_per_minute  # 0: no client-side limit (paid tier)
         self._clock = clock
 
     def generate_structured(self, prompt: str, response_model: type[T]) -> T:
         return self._call(prompt, response_model)
 
-    def generate_json(self, prompt: str, json_schema: dict) -> dict:
-        return self._call(prompt, json_schema, parse=lambda text: _parse_json(text))
+    def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None) -> dict:
+        """thinking overrides the provider's thinking level for this call (minimal | low | medium | high)."""
+        return self._call(prompt, json_schema, parse=lambda text: _parse_json(text), thinking=thinking)
 
-    def _call(self, prompt: str, schema, parse=None):
+    def _call(self, prompt: str, schema, parse=None, thinking: str | None = None):
         deadline = self._clock() + TOTAL_BUDGET_SECONDS
         last_error: Exception | None = None
+        thinking_config = types.ThinkingConfig(thinking_level=thinking.upper()) if thinking else self._thinking
+        # Unhealthy models (overloaded, out of quota or timed out recently) go last, as a last resort.
+        now = self._clock()
+        healthy = [m for m in self._models if _unhealthy.get(m, now) <= now]
+        models = healthy + [m for m in self._models if m not in healthy]
 
-        for model in self._models:
+        for model in models:
             for attempt in range(1, ATTEMPTS_PER_MODEL + 1):
                 if self._clock() > deadline:
                     return self._give_up(last_error)
+                if not self._take_slot(model, deadline):
+                    break  # this model's per-minute budget would outlast the deadline; try the next one
+                started = self._clock()
                 try:
                     response = self._client.models.generate_content(
                         model=model,
@@ -86,34 +114,75 @@ class GeminiProvider:
                             response_mime_type="application/json",
                             response_json_schema=schema if isinstance(schema, dict) else None,
                             response_schema=None if isinstance(schema, dict) else schema,
+                            thinking_config=thinking_config,
                         ),
                     )
                     if model != self.model:
                         logger.info("Script generated with fallback model %s", model)
                     result = parse(response.text) if parse else self._parse(response.text, schema)
                     self.last_model_used = model
+                    _unhealthy.pop(model, None)
+                    logger.info("Gemini %s answered in %.1fs", model, self._clock() - started)
                     return result
                 except LLMInvalidOutputError:
                     raise  # a bad reply is not retried; the same prompt would likely fail again
                 except genai_errors.APIError as exc:
                     logger.warning("Gemini %s error (attempt %s): %s", model, attempt, exc)
                     last_error = exc
-                    if exc.code in (404, 429):
-                        # Not available, or this model's quota is used up. Retrying the same
-                        # model won't help, so try the next model straight away.
+                    if exc.code in (404, 429, 503, 504):
+                        # Not available, out of quota, overloaded or timed out. Retrying the same
+                        # model rarely helps and costs up to a full timeout, so try the next model.
+                        # A per-minute quota frees up within a minute; the others last longer.
+                        self._trip(model, self._bench_seconds(str(exc)))
                         break
                     if not self._is_transient(exc):
                         # Bad request or auth problem: the same request fails everywhere.
                         return self._give_up(exc)
                 except Exception as exc:  # network errors, timeouts
-                    logger.warning("Gemini %s request failed (attempt %s): %s", model, attempt, exc)
+                    logger.warning("Gemini %s request failed (attempt %s, %.1fs): %r", model, attempt, self._clock() - started, exc)
                     last_error = exc
+                    if "timeout" in type(exc).__name__.lower():
+                        self._trip(model)  # a retry would wait out the same timeout again
+                        break
 
                 if attempt < ATTEMPTS_PER_MODEL:
                     self._sleep(RETRY_WAIT_SECONDS)
             # move on to the next model
 
         return self._give_up(last_error)
+
+    def _take_slot(self, model: str, deadline: float) -> bool:
+        """Waits until the model has a free request in its one-minute window, then claims it. False if
+        that wait would run past the deadline."""
+        if not self._rpm:
+            return True
+        while True:
+            with _recent_lock:
+                now = self._clock()
+                window = _recent.setdefault(model, deque())
+                while window and window[0] <= now - 60:
+                    window.popleft()
+                if len(window) < self._rpm:
+                    window.append(now)
+                    return True
+                wait = window[0] + 60 - now
+            if now + wait > deadline:
+                return False
+            logger.info("Gemini %s: %d requests in the last minute, waiting %.1fs", model, self._rpm, wait)
+            self._sleep(wait)
+
+    @staticmethod
+    def _bench_seconds(error: str) -> int:
+        """A per-minute quota frees up within a minute, a daily one not for hours; overloads in between."""
+        if "PerMinute" in error:
+            return PER_MINUTE_SECONDS
+        if "PerDay" in error or "per day" in error:
+            return PER_DAY_SECONDS
+        return UNHEALTHY_SECONDS
+
+    def _trip(self, model: str, seconds: int = UNHEALTHY_SECONDS) -> None:
+        _unhealthy[model] = self._clock() + seconds
+        logger.warning("Gemini %s marked unhealthy for %ds", model, seconds)
 
     @staticmethod
     def _is_transient(exc: genai_errors.APIError) -> bool:
