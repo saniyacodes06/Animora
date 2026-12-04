@@ -1,4 +1,5 @@
 import logging
+import time
 import shutil
 import uuid
 from pathlib import Path
@@ -15,6 +16,7 @@ from app.schemas.script import GeneratedScript
 from app.schemas.scene import ScenePlan
 from app.services import storage
 from app.services import narration
+from app.services import generation_log
 from app.services.render import render_plan, render_template_script
 from app.services.scenes import build_scene_plan
 
@@ -73,13 +75,23 @@ def run_video_job(job_id: uuid.UUID) -> None:
         db.commit()
 
         output_dir = Path(get_settings().media_dir) / str(job.id)
+        run_dir = generation_log.new_run_dir(job.project_id, f"video-{job.id}")
+        logger.info("Video job %s: rendering script v%s, saving to %s", job_id, script.version, run_dir)
+        started = time.monotonic()
         if "templateId" in script.content:  # template scripts are drawn by the Remotion renderer
             project = db.get(Project, job.project_id)
             audio_dir = output_dir / "audio"
-            content = narration.narrate_template_script(dict(script.content), project.language, audio_dir)
+            content = narration.narrate_template_script(dict(script.content), project.language, audio_dir, project.duration_seconds)
+            logger.info("Video job %s: narration took %.1fs", job_id, time.monotonic() - started)
+            generation_log.save(run_dir, "scenes.json", content)  # with audio paths, word timings and final durations
+            step = time.monotonic()
             path = render_template_script(content, output_dir, "video", audio_dir)
+            logger.info("Video job %s: render took %.1fs; file is %.1fs (planned %.1fs, target %ss)", job_id,
+                        time.monotonic() - step, narration.audio_seconds(path), narration.video_seconds(content),
+                        project.duration_seconds)
         else:
             plan: ScenePlan = build_scene_plan(GeneratedScript.model_validate(script.content))
+            generation_log.save(run_dir, "scenes.json", plan.model_dump())
             path = render_plan(plan, output_dir, "video")
 
         job.output_path = storage.store_video(path, job.id)
@@ -87,6 +99,7 @@ def run_video_job(job_id: uuid.UUID) -> None:
             shutil.rmtree(output_dir, ignore_errors=True)  # the copy in GCS is the one we keep
         job.status = "done"
         db.commit()
+        logger.info("Video job %s done in %.1fs: %s", job_id, time.monotonic() - started, job.output_path)
     except Exception as exc:  # any render failure is stored on the job, not raised into the request
         logger.exception("Video job %s failed", job_id)
         db.rollback()
