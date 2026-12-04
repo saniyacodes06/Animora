@@ -15,6 +15,8 @@ import {
 import { SceneRenderer } from "@/features/video-templates/SceneRenderer";
 import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
+import { VideoPanel } from "@/components/video-panel";
+import { SceneEditor } from "./SceneEditor";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
 
 const PREVIEW_WIDTH = 288; // 9:16 frame, 512 px tall
@@ -44,7 +46,7 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
   const [script, setScript] = useState<ScriptContent | null>(null);
   const [template, setTemplate] = useState<TemplateData | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const [renderNote, setRenderNote] = useState(false);
+  const [editing, setEditing] = useState(false);
   const started = useRef(false);
 
   const generate = useCallback(async () => {
@@ -146,16 +148,14 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
             >
               Edit script
             </Link>
-            <button
-              type="button"
-              disabled={!ready}
-              onClick={() => setRenderNote(true)}
-              className="h-12 cursor-pointer rounded-full bg-brand px-[22px] text-sm font-semibold text-on-brand transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-55 disabled:hover:bg-brand"
+            <a
+              href="#render"
+              aria-disabled={!ready}
+              className={`flex h-12 items-center rounded-full bg-brand px-[22px] text-sm font-semibold text-on-brand no-underline transition-colors hover:bg-brand-dark ${ready ? "" : "pointer-events-none opacity-55"}`}
             >
               {ready ? "Render video" : "Render when ready"}
-            </button>
+            </a>
           </div>
-          {renderNote && <span className="text-[13px] text-muted">Video rendering isn’t available yet. It’s the next milestone.</span>}
         </div>
       </div>
 
@@ -219,7 +219,7 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
             </div>
             {ready
               ? scenes.map((s, i) => (
-                  <SceneRow key={i} index={i} scene={s} selected={i === selected} onSelect={() => setSelected(i)} />
+                  <SceneRow key={i} index={i} scene={s} selected={i === selected} onSelect={() => { setSelected(i); setEditing(false); }} />
                 ))
               : Array.from({ length: placeholderCount }, (_, i) => <PlaceholderRow key={i} index={i} active={i === 0} />)}
           </aside>
@@ -268,13 +268,40 @@ export function Studio({ editHref }: { editHref?: (id: string) => string }) {
                     Scene {String(selected + 1).padStart(2, "0")} · {formatTime(cur.start)}–{formatTime(cur.end)}
                   </span>
                 )}
+                {ready && script && template && !editing && (
+                  <button type="button" onClick={() => setEditing(true)}
+                    className="ml-auto h-9 cursor-pointer rounded-full border-[1.5px] border-brand px-4 text-[13px] font-semibold text-brand hover:bg-blush">
+                    Edit scene
+                  </button>
+                )}
               </div>
+              {editing && script && template && script.scenes[selected] ? (
+                <SceneEditor
+                  key={selected}
+                  template={template}
+                  scene={script.scenes[selected]}
+                  onCancel={() => setEditing(false)}
+                  onSave={async (body) => {
+                    const saved = await api.editScene(id, selected, body);
+                    setScript(asTemplateScript(saved.content));
+                    setScenes(toScenes(saved.content));
+                    setEditing(false);
+                  }}
+                />
+              ) : (
               <p className="m-0 text-base leading-[1.65] text-ink-soft">
                 {ready && cur ? cur.narration || "No narration for this scene." : "The narration appears here once the script is written."}
               </p>
+              )}
             </div>
           </section>
         </div>
+      )}
+
+      {ready && (
+        <section id="render" className="scroll-mt-6">
+          <VideoPanel projectId={id} />
+        </section>
       )}
     </main>
   );
