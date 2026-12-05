@@ -63,3 +63,83 @@ def test_narrated_scene_carries_word_starts(monkeypatch, tmp_path, no_real_tts):
     finally:
         get_settings.cache_clear()
     assert len(out["scenes"][0]["wordStarts"]) == 3
+
+
+def test_a_picked_voice_is_sent_to_chirp_and_cached_apart(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    monkeypatch.setenv("TTS_PROVIDER", "chirp")
+    from app.core.config import get_settings
+    get_settings.cache_clear()
+    names = []
+    monkeypatch.setattr(narration, "_synthesize_remote", lambda text, language, rate, name: names.append(name) or silent_mp3())
+    try:
+        narration.synthesize("Hello.", "hi")
+        narration.synthesize("Hello.", "hi", voice="Kore")
+        narration.synthesize("Hello.", "hi", voice="Kore")  # cached
+    finally:
+        get_settings.cache_clear()
+    assert names == ["Achernar", "Kore"]
+    assert narration.chirp_voice("Kore", "hi") == "hi-IN-Chirp3-HD-Kore"
+
+
+def test_a_failed_gemini_voice_falls_back_to_chirp_for_the_whole_video(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    monkeypatch.setenv("TTS_PROVIDER", "gemini")
+    from app.core.config import get_settings
+    get_settings.cache_clear()
+
+    def no_gemini(*_):
+        raise narration.VoiceError("quota")
+
+    monkeypatch.setattr(narration, "_gemini_wav", no_gemini)
+    monkeypatch.setattr(narration, "_synthesize_remote", lambda *_: silent_mp3())
+    try:
+        content = narration.narrate_template_script({**_content("Some words."), "voice": "Puck"}, "en", tmp_path / "a")
+    finally:
+        get_settings.cache_clear()
+    assert content["voiceEngine"] == "chirp" and content["voice"] == "Puck"
+    assert content["scenes"][0]["audio"]
+
+
+def _wav(seconds: float) -> bytes:
+    return narration._pcm_to_wav(b"\0\0" * int(24000 * seconds), 24000)
+
+
+def test_gemini_moves_to_the_next_key_when_one_is_out_of_quota_and_rejects_padded_clips(monkeypatch):
+    from types import SimpleNamespace
+
+    from google import genai
+    from google.genai import errors
+
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k1")
+    monkeypatch.setenv("GEMINI_API_KEY2", "k2")
+    monkeypatch.setenv("GEMINI_API_KEY3", "k3")
+    monkeypatch.setattr(narration.time, "sleep", lambda s: None)
+    monkeypatch.setattr(narration, "_spent_keys", set())
+    monkeypatch.setattr(narration, "_next_key", iter(range(100)))
+    get_settings.cache_clear()
+    # padded clips (far longer than the text) first, then a good one
+    replies = {"k2": [_wav(20.0)], "k3": [_wav(20.0), _wav(2.0)]}
+    used = []
+
+    class FakeClient:
+        def __init__(self, api_key, http_options=None):
+            self.models = SimpleNamespace(generate_content=lambda **kw: self.reply(api_key))
+
+        def reply(self, key):
+            used.append(key)
+            if key == "k1":
+                raise errors.ClientError(429, {"error": {"message": "Generate content requests per day limit exceeded"}})
+            data = SimpleNamespace(data=replies[key].pop(0), mime_type="audio/wav")
+            return SimpleNamespace(candidates=[SimpleNamespace(content=SimpleNamespace(parts=[SimpleNamespace(inline_data=data)]))])
+
+    monkeypatch.setattr(genai, "Client", FakeClient)
+    try:
+        wav = narration._gemini_wav("Four short words here.", "Achird")
+    finally:
+        get_settings.cache_clear()
+    assert used == ["k1", "k3", "k2", "k3"]  # k1 out for the day; the rest take turns
+    assert narration._spent_keys == {"k1"}
+    assert len(wav) == len(_wav(2.0))

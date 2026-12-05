@@ -12,7 +12,7 @@ from app.providers.llm.base import LLMError, LLMProvider
 from app.providers.llm.factory import get_llm_provider
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate
+from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate, Voice
 from app.services import growth, narration, pronunciation_list, sources
 from app.services import projects as project_service
 from app.services import scripts as script_service
@@ -137,7 +137,28 @@ def preview_pronunciation(
     spoken = pronunciation_list.TAG.sub("", data.spoken).strip()
     if not spoken:
         raise HTTPException(status_code=422, detail="Nothing to say.")
-    return Response(content=narration.synthesize(spoken, project.language), media_type="audio/mpeg")
+    return Response(content=narration.synthesize(spoken, project.language, voice=project.voice), media_type="audio/mpeg")
+
+
+class VoicePreviewRequest(BaseModel):
+    voice: Voice
+
+
+@router.post("/{project_id}/voice/preview")
+def preview_voice(
+    project_id: uuid.UUID,
+    data: VoicePreviewRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    """A voice saying one fixed line in the project's language (cached, so each voice costs one call, once)."""
+    project = _get_owned_project(db, user, project_id)
+    text = narration.PREVIEW_TEXT[project.language]
+    try:
+        audio = narration.synthesize(text, project.language, voice=data.voice)
+    except narration.VoiceError:  # Gemini quota: the same voice name, from Chirp
+        audio = narration.synthesize(text, project.language, voice=data.voice, engine="chirp")
+    return Response(content=audio, media_type="audio/mpeg")
 
 
 # Source documents ---------------------------------------------------------------------------------------

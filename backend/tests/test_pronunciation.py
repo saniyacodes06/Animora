@@ -7,7 +7,7 @@ from app.services import narration
 
 def test_rag_is_said_as_a_word_but_captioned_as_rag(tmp_path, monkeypatch):
     sent = []
-    monkeypatch.setattr(narration, "synthesize", lambda text, language, rate=1.0: sent.append(text) or b"mp3")
+    monkeypatch.setattr(narration, "synthesize", lambda text, language, rate=1.0, *_: sent.append(text) or b"mp3")
     monkeypatch.setattr(narration, "audio_seconds", lambda path: 2.0)
     content = {"scenes": [{"narration": "RAG gives the model an open book. DRAGON stays.", "duration": 3}],
                "pronunciations": [{"term": "RAG", "spoken": "R A G"}, {"term": "DRAGON", "spoken": "dragon"}]}
@@ -27,7 +27,7 @@ def test_hindi_lexicon_and_whole_words_only():
 def test_length_gate_speeds_up_a_long_video_and_holds_a_short_one(tmp_path, monkeypatch):
     rates = []
 
-    def fake_tts(text, language, rate=1.0):
+    def fake_tts(text, language, rate=1.0, *_):
         rates.append(rate)
         return str(rate).encode()
 
@@ -55,7 +55,7 @@ def test_flow_runs_have_no_cut_between_steps():
 
 def test_user_entry_beats_lexicon_and_ai_but_captions_keep_the_term(tmp_path, monkeypatch):
     sent = []
-    monkeypatch.setattr(narration, "synthesize", lambda text, language, rate=1.0: sent.append(text) or b"mp3")
+    monkeypatch.setattr(narration, "synthesize", lambda text, language, rate=1.0, *_: sent.append(text) or b"mp3")
     monkeypatch.setattr(narration, "audio_seconds", lambda path: 2.0)
     content = {
         "scenes": [{"type": "explain", "duration": 3, "narration": "RAG and SQL help.", "slots": {}}],

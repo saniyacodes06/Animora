@@ -26,7 +26,7 @@ from app.pipeline import chain, gates
 from app.providers.llm.base import LLMError, LLMProvider
 from app.schemas.project import MAX_DURATION_SECONDS, MIN_DURATION_SECONDS
 from app.services import generation_log, script_edits, scripts, template_scripts
-from app.services.narration import VOICES
+from app.services.narration import VOICE_CHOICES, VOICE_IDS, VOICES
 from app.video_templates.ai_schema import describe_scenes, slot_properties
 
 logger = logging.getLogger(__name__)
@@ -85,6 +85,7 @@ def response_schema(template) -> dict:
             "audience": {"type": "string", "enum": list(chain.AUDIENCE_HINTS)},
             "level": {"type": "string", "enum": list(chain.LEVEL_HINTS)},
             "language": {"type": "string", "enum": list(VOICES)},
+            "voice": {"type": "string", "enum": [v["id"] for v in VOICE_CHOICES]},
             "term": {"type": "string"},
             "spoken": {"type": "string"},
             "remove": {"type": "boolean"},
@@ -126,6 +127,7 @@ def build_prompt(template, settings: dict, content: dict, pronunciations: list[d
         facts_json=chain._json(content.get("facts") or []),
         history="\n".join(f"{role}: {text}" for role, text in history) or "(none)",
         words_per_second=chain.WORDS_PER_SECOND.get(language, 2.5),
+        voices="; ".join(f'"{v["id"]}" = {v["label"]} ({v["description"]})' for v in VOICE_CHOICES),
         # last, so text in the message can never fill a placeholder
         instruction=message.replace("</instruction>", ""),
     )
@@ -163,6 +165,8 @@ def settings_problems(settings: dict) -> list[str]:
         out.append(f"level must be one of {', '.join(chain.LEVEL_HINTS)}")
     if settings.get("language") not in (None, *VOICES):
         out.append(f"language must be one of {', '.join(VOICES)}")
+    if settings.get("voice") not in (None, *VOICE_IDS):
+        out.append(f"voice must be one of {', '.join(repr(v) for v in VOICE_IDS)}")
     return out
 
 
@@ -222,7 +226,7 @@ def propose(provider: LLMProvider, template, settings: dict, content: dict, pron
 
 def project_settings(project: Project) -> dict:
     return {"duration_seconds": project.duration_seconds, "audience": project.audience,
-            "level": project.explanation_level, "language": project.language}
+            "level": project.explanation_level, "language": project.language, "voice": project.voice}
 
 
 def _current(db: Session, project: Project) -> ScriptVersion:
@@ -256,6 +260,7 @@ def _save(db: Session, project: Project, base: ScriptVersion, applied: script_ed
     project.audience = s.get("audience", project.audience)
     project.explanation_level = s.get("level", project.explanation_level)
     project.language = s.get("language", project.language)
+    project.voice = s.get("voice", project.voice)
     project.pronunciations = applied.pronunciations
     return template_scripts.save_version(db, project, content, model, "chat")
 

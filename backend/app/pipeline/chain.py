@@ -380,7 +380,7 @@ class Chain:
                     runs.append([b])
         for run in runs:
             prefix = self.flow_prefix[run[0]["scene_type"]]
-            layer = next(l for l in self.template.scenes[run[0]["scene_type"]].layers if l.kind == "flow")
+            layer = next(x for x in self.template.scenes[run[0]["scene_type"]].layers if x.kind == "flow")
             keys = [k for i in range(1, layer.maxNodes + 1) for k in (f"{prefix}{i}", f"{prefix}{i}Icon")]
             slots_of = [by_id[b["id"]].setdefault("slots", {}) for b in run]
             base = max(slots_of, key=lambda s: sum(bool(s.get(f"{prefix}{i}")) for i in range(1, layer.maxNodes + 1)))

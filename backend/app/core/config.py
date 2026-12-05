@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     # AI provider settings. The API key is server-only and must never use a NEXT_PUBLIC_ name.
     llm_provider: str = "gemini"
     gemini_api_key: str = ""
+    # More Gemini keys (other projects): Gemini TTS moves to the next when one runs out of daily free quota.
+    gemini_api_key2: str = ""
+    gemini_api_key3: str = ""
+    # Narration: "gemini" (Gemini TTS, more natural, falls back to Chirp) or "chirp" (Cloud TTS).
+    tts_provider: str = "chirp"
+    # Free tier: about 10 requests a day per TTS model (one video). Needs billing for real use.
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
     # OpenRouter (OpenAI-compatible): used by stages whose STAGE_MODELS entry names a model like "openai/gpt-6-luna".
     openrouter_api_key: str = ""
     gemini_model: str = "gemini-3.8-flash"
@@ -33,6 +40,7 @@ class Settings(BaseSettings):
     gemini_requests_per_minute: int = 5
     # Models per chain stage, each with its own fallback list, as JSON, e.g.
     # STAGE_MODELS='{"story": ["gemini-3.8-pro", "gemini-3.8-flash"], "script": ["gemini-3.8-pro"]}'.
+    # "default": every AI call that names no models (chat edits, social posts, topic ideas, and stages not listed).
     # Stages: research, story, script, director, critic, repair. A stage not listed uses GEMINI_MODEL and
     # its fallbacks. The circuit breaker stays per model, so a model that is down is skipped in every stage.
     stage_models: dict[str, list[str]] = {}
@@ -57,6 +65,10 @@ class Settings(BaseSettings):
     # Service account / ADC JSON for Google Cloud clients (TTS, Storage).
     google_application_credentials: str = ""
     google_cloud_project: str = ""
+
+    @property
+    def gemini_tts_keys(self) -> list[str]:
+        return [k for k in (self.gemini_api_key, self.gemini_api_key2, self.gemini_api_key3) if k]
 
     @property
     def cors_origins(self) -> list[str]:

@@ -32,7 +32,7 @@ cp .env.example .env        # optional; defaults work for local development
 Run the API (port 8000):
 
 ```bash
-uvicorn app.main:app --reload --port 8000
+watchfiles --filter python "uvicorn app.main:app --port 8000" app  # restarts on code changes; uvicorn --reload hangs on Windows
 ```
 
 - Health check: `curl http://localhost:8000/api/v1/health`

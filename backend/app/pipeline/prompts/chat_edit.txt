@@ -32,7 +32,9 @@ Edit ops:
 - insert: {"op": "insert", "after": "<id>" or "start", "type": ..., "narration": ..., "slots": {...all required slots}}
 - delete: {"op": "delete", "id": ...}
 - move: {"op": "move", "id": ..., "after": "<id>" or "start"}
-- settings: {"op": "settings", any of "duration_seconds", "audience", "level", "language"}
+- settings: {"op": "settings", any of "duration_seconds", "audience", "level", "language", "voice"}
+  voice is the narrator: {voices}. A request about how the voice sounds (warmer, female, more upbeat) changes
+  only "voice"; the script stays as it is.
 - pronunciation: {"op": "pronunciation", "term": ..., "spoken": ...} or {"op": "pronunciation", "term": ..., "remove": true}
 
 Rules:

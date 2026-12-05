@@ -20,7 +20,7 @@ from app.video_templates import ScriptValidationError, validate_script
 from app.video_templates.validate import SCENE_ID
 
 OPS = ("settings", "delete", "edit", "insert", "move", "pronunciation")
-SETTINGS = ("duration_seconds", "audience", "level", "language")
+SETTINGS = ("duration_seconds", "audience", "level", "language", "voice")
 PAD_SECONDS = 0.5
 
 

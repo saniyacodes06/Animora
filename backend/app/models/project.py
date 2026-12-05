@@ -32,6 +32,8 @@ class Project(Base):
     source_mode: Mapped[str] = mapped_column(String(8), default="topic", server_default="topic")
     source_text: Mapped[str] = mapped_column(Text, default="", server_default="")
     # The user's pronunciation list: [{"term": "RAG", "spoken": "rag"}], at most 50. Beats the lexicon and the AI.
+    # Narrator voice name ("" = the language's classic voice); see app/services/narration.py VOICE_CHOICES.
+    voice: Mapped[str] = mapped_column(String(16), default="", server_default="")
     pronunciations: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
     # The script version the Studio shows and renders. Undo and redo move it; a new version moves it forward.
     current_script_version_id: Mapped[uuid.UUID | None] = mapped_column(

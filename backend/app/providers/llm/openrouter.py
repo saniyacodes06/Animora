@@ -70,9 +70,10 @@ class RoutedProvider:
 
     name = "routed"
 
-    def __init__(self, gemini, openrouter: OpenRouterProvider | None):
+    def __init__(self, gemini, openrouter: OpenRouterProvider | None, default_models: list[str] | None = None):
         self.gemini = gemini
         self.openrouter = openrouter
+        self.default_models = default_models or []  # STAGE_MODELS["default"]: calls that name no models
         self.model = gemini.model
         self._last = gemini
 
@@ -94,6 +95,7 @@ class RoutedProvider:
 
     def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None,
                       models: list[str] | None = None) -> dict:
+        models = models or self.default_models
         if not models or not any(is_openrouter_model(m) for m in models):
             self._last = self.gemini
             return self.gemini.generate_json(prompt, json_schema, thinking=thinking, **({"models": models} if models else {}))

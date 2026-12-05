@@ -110,7 +110,7 @@ def test_length_estimate_matches_the_narrated_length(tmp_path, monkeypatch):
     wps = user_scripts.WORDS_PER_SECOND["en"]
     clips: dict[str, float] = {}
 
-    def fake_synthesize(text, language, rate=1.0):
+    def fake_synthesize(text, language, rate=1.0, *_):
         clips[text] = len(text.split()) / wps
         return text.encode()
 

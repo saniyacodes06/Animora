@@ -24,5 +24,5 @@ def get_llm_provider() -> LLMProvider:
             return gemini
         openrouter = OpenRouterProvider(settings.openrouter_api_key,
                                         max(settings.llm_timeout_seconds, OPENROUTER_TIMEOUT_SECONDS))
-        return RoutedProvider(gemini, openrouter)
+        return RoutedProvider(gemini, openrouter, settings.stage_models.get("default"))
     raise RuntimeError(f"Unknown LLM_PROVIDER: {settings.llm_provider!r}")

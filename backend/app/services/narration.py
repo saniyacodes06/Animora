@@ -1,19 +1,26 @@
-"""Narration: Google Cloud Text-to-Speech (Chirp 3 HD), one clip per scene.
+"""Narration, one clip per scene: Gemini TTS (more natural delivery) or Google Cloud
+Text-to-Speech Chirp 3 HD. A video whose Gemini voice fails is voiced again, whole, with Chirp.
 
-Clips are cached by voice and text, so re-rendering a video does not use the free quota again.
+Clips are cached by engine, voice, rate and text, so re-rendering a video does not use the free quota again.
 """
 
 import hashlib
+import itertools
 import json
 import logging
 import re
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from app.core.config import get_settings
+from typing import get_args
 
-# Voices checked against the GCP voice list. Chirp 3 HD is on the free tier.
+from app.core.config import get_settings
+from app.schemas.project import Voice
+
+# Voices checked against the GCP voice list. Chirp 3 HD is on the free tier. VOICES is also the list of
+# supported languages, and the voice whose measured speech rate plans each language's word budget.
 VOICES = {
     "en": "en-IN-Chirp3-HD-Charon",
     "hi": "hi-IN-Chirp3-HD-Achernar",
@@ -22,6 +29,38 @@ VOICES = {
 LANGUAGE_CODES = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN"}
 TTS_WORKERS = 8
 PAD_SECONDS = 0.5  # silence after each clip, so scenes don't end mid-word
+GEMINI_TTS_WORKERS = 3  # the free tier allows only a few requests a minute
+# The voice picker: Chirp 3 HD and Gemini TTS share these voice names, in every language. The project stores
+# the name ("" = the language's classic voice above); TTS_PROVIDER decides which service speaks it.
+VOICE_CHOICES = [
+    {"id": "", "label": "Classic", "description": "The original voice"},
+    {"id": "Achird", "label": "Achird", "description": "Friendly, male"},
+    {"id": "Sulafat", "label": "Sulafat", "description": "Warm, female"},
+    {"id": "Puck", "label": "Puck", "description": "Upbeat, male"},
+    {"id": "Aoede", "label": "Aoede", "description": "Breezy, female"},
+    {"id": "Charon", "label": "Charon", "description": "Clear and informative, male"},
+    {"id": "Kore", "label": "Kore", "description": "Confident, female"},
+]
+VOICE_IDS = {v["id"] for v in VOICE_CHOICES}
+assert VOICE_IDS == set(get_args(Voice)), "keep app/schemas/project.py Voice in step"
+PREVIEW_TEXT = {
+    "en": "Hi! In the next minute, I'll show you how this works, one simple step at a time.",
+    "hi": "नमस्ते! अगले एक मिनट में, मैं आपको एक-एक आसान कदम में दिखाऊँगा कि यह कैसे काम करता है।",
+    "mr": "नमस्कार! पुढच्या एका मिनिटात, मी तुम्हाला एक-एक सोप्या पायरीने दाखवतो की हे कसे काम करते.",
+}
+
+
+class VoiceError(RuntimeError):
+    """Gemini TTS could not voice a clip (quota, overload, or an empty reply)."""
+
+
+def voice_name(voice: str | None, language: str) -> str:
+    """A picker id to the voice name; unknown or "" is the language's classic voice."""
+    return voice if voice in VOICE_IDS and voice else VOICES[language].rsplit("-", 1)[-1]
+
+
+def chirp_voice(name: str, language: str) -> str:
+    return f"{LANGUAGE_CODES[language]}-Chirp3-HD-{name}"
 
 
 def _cache_dir() -> Path:
@@ -58,25 +97,132 @@ def video_seconds(content: dict) -> float:
     return sum(float(s["duration"]) for s in content["scenes"]) - TRANSITION_SECONDS * cuts(content)
 
 
-def _synthesize_remote(text: str, language: str, rate: float = 1.0) -> bytes:
+def _synthesize_remote(text: str, language: str, rate: float = 1.0, name: str | None = None) -> bytes:
     from google.cloud import texttospeech as tts
 
     client = tts.TextToSpeechClient()
     response = client.synthesize_speech(
         input=tts.SynthesisInput(text=text),
-        voice=tts.VoiceSelectionParams(language_code=LANGUAGE_CODES[language], name=VOICES[language]),
+        voice=tts.VoiceSelectionParams(language_code=LANGUAGE_CODES[language],
+                                       name=chirp_voice(name, language) if name else VOICES[language]),
         audio_config=tts.AudioConfig(audio_encoding=tts.AudioEncoding.MP3, speaking_rate=rate),
     )
     return response.audio_content
 
 
-def synthesize(text: str, language: str, rate: float = 1.0) -> bytes:
-    voice = VOICES[language] if rate == 1.0 else f"{VOICES[language]}@{rate:.3f}"
-    key = hashlib.sha256(f"{voice}\n{text}".encode("utf-8")).hexdigest()
+def _plausible(text: str, wav: bytes) -> bool:
+    """Gemini TTS now and then says more than the text (tested: about 1 clip in 5 with a style prompt; the text
+    is now sent alone). A clip much longer than the words need is one of those, so it is asked for again."""
+    import io
+    import wave
+
+    with wave.open(io.BytesIO(wav)) as w:
+        seconds = w.getnframes() / w.getframerate()
+    return seconds <= len(text.split()) / 2 + 2  # 2 words a second is slow speech; +2 s for pauses
+
+
+# Keys whose daily free TTS quota ran out (429). ponytail: per process, cleared on restart; fine while the
+# free tier is ~10 clips a day and 3 a minute per key. Move to a paid key or a shared store for more.
+_spent_keys: set[str] = set()
+_next_key = itertools.count()  # clips start on different keys, so parallel clips share the per-minute limits
+
+
+def _gemini_wav(text: str, voice_name: str) -> bytes:
+    """One clip from Gemini TTS as WAV, spread over GEMINI_API_KEY, 2 and 3. A key out of daily quota is dropped;
+    a key over its per-minute limit passes to the next, and when all are, it waits as long as Google says.
+    A busy model or a padded clip is tried again. Raises VoiceError when nothing works."""
+    from google import genai
+    from google.genai import errors, types
+
+    settings = get_settings()
+    config = types.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=types.SpeechConfig(
+        voice_config=types.VoiceConfig(prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name=voice_name))))
+    error: Exception | None = None
+    throttled: set[str] = set()
+    start = next(_next_key)
+    for attempt in range(10):
+        live = [k for k in settings.gemini_tts_keys if k not in _spent_keys]
+        if not live:
+            break
+        key = live[(start + attempt) % len(live)]
+        try:
+            client = genai.Client(api_key=key, http_options=types.HttpOptions(api_version="v1beta"))
+            reply = client.models.generate_content(model=settings.gemini_tts_model, contents=text, config=config)
+            data = reply.candidates[0].content.parts[0].inline_data
+            if data and data.data:
+                rate = re.search(r"rate=(\d+)", data.mime_type or "")
+                wav = data.data if "wav" in (data.mime_type or "") else _pcm_to_wav(data.data, int(rate.group(1)) if rate else 24000)
+                if _plausible(text, wav):
+                    return wav
+                error = VoiceError("Gemini TTS clip far longer than the text (it added words)")
+            else:
+                error = VoiceError("Gemini TTS returned no audio")
+        except errors.ClientError as exc:
+            error = exc
+            message = str(exc).lower()
+            if exc.code == 429 and "per day" in message:
+                _spent_keys.add(key)
+                continue
+            if exc.code == 429:
+                throttled.add(key)
+                if not set(live) <= throttled:
+                    continue  # another key may still have room this minute
+                throttled.clear()
+                wait = re.search(r"retry in ([\d.]+)s", message)
+                time.sleep(min(float(wait.group(1)) + 1, 40) if wait else 20)
+                continue
+            if exc.code != 429 and 400 <= exc.code < 500:
+                break  # a bad request will not get better
+        except Exception as exc:  # overloaded, timeout: try again
+            error = exc
+        time.sleep(2)
+    raise VoiceError(f"Gemini TTS failed: {error}") from error
+
+
+def _pcm_to_wav(pcm: bytes, sample_rate: int) -> bytes:
+    import io
+    import wave
+
+    out = io.BytesIO()
+    with wave.open(out, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(sample_rate)
+        w.writeframes(pcm)
+    return out.getvalue()
+
+
+def _to_mp3(wav: bytes, rate: float) -> bytes:
+    """WAV to MP3, sped up or slowed down by rate without changing the pitch (Gemini TTS has no rate setting)."""
+    tempo = ["-filter:a", f"atempo={rate:.3f}"] if rate != 1.0 else []
+    out = subprocess.run(["ffmpeg", "-v", "error", "-f", "wav", "-i", "pipe:0", *tempo, "-codec:a", "libmp3lame",
+                          "-q:a", "3", "-f", "mp3", "pipe:1"], input=wav, capture_output=True, check=True)
+    return out.stdout
+
+
+def synthesize(text: str, language: str, rate: float = 1.0, voice: str | None = None, engine: str | None = None) -> bytes:
+    """One clip as MP3. voice is a picker id ("" = classic); engine is "gemini" or "chirp" (default: TTS_PROVIDER)."""
+    settings = get_settings()
+    name = voice_name(voice, language)
+    provider = engine or settings.tts_provider
+    if provider == "gemini":
+        key_name = f"gemini|{name}|{settings.gemini_tts_model}|plain"
+    else:
+        key_name = chirp_voice(name, language)  # the classic voice keeps its old cache key
+    key_name = key_name if rate == 1.0 else f"{key_name}@{rate:.3f}"
+    key = hashlib.sha256(f"{key_name}\n{text}".encode("utf-8")).hexdigest()
     cached = _cache_dir() / f"{key}.mp3"
     if cached.exists():
         return cached.read_bytes()
-    audio = _synthesize_remote(text, language, rate)
+    if provider == "gemini":
+        # The voice is fetched once; other speaking rates are made locally from it (no extra Gemini calls).
+        base_key = f"gemini|{name}|{settings.gemini_tts_model}|plain\n{text}"
+        base = _cache_dir() / (hashlib.sha256(base_key.encode("utf-8")).hexdigest() + ".wav")
+        if not base.exists():
+            base.write_bytes(_gemini_wav(text, name))
+        audio = _to_mp3(base.read_bytes(), rate)
+    else:
+        audio = _synthesize_remote(text, language, rate, name)
     cached.write_bytes(audio)
     return audio
 
@@ -133,10 +279,21 @@ def spoken_text(text: str, table: dict[str, str]) -> str:
 
 def _voice_scenes(content: dict, planned: list[float], texts: list[str], spoken: list[str], language: str,
                   audio_dir: Path, rate: float) -> list[float]:
-    """Synthesizes every scene at one speaking rate; returns each clip's seconds (0 for silent scenes)."""
-    # All scenes at once: one Text-to-Speech call takes a few seconds, so doing them in turn adds up.
-    with ThreadPoolExecutor(max_workers=TTS_WORKERS) as pool:
-        clips = list(pool.map(lambda t: synthesize(t, language, rate) if t else None, spoken))
+    """Synthesizes every scene at one speaking rate in content["voice"] by content["voiceEngine"]; returns each
+    clip's seconds (0 for silent scenes). If Gemini fails, the whole video is voiced by Chirp: one engine per video."""
+    voice, engine = content["voice"], content["voiceEngine"]
+
+    def run(engine: str) -> list[bytes | None]:
+        # All scenes at once: one Text-to-Speech call takes a few seconds, so doing them in turn adds up.
+        with ThreadPoolExecutor(max_workers=GEMINI_TTS_WORKERS if engine == "gemini" else TTS_WORKERS) as pool:
+            return list(pool.map(lambda t: synthesize(t, language, rate, voice, engine) if t else None, spoken))
+
+    try:
+        clips = run(engine)
+    except VoiceError as exc:
+        logging.getLogger(__name__).warning("Gemini TTS failed, voicing with Chirp: %s", exc)
+        content["voiceEngine"] = "chirp"
+        clips = run("chirp")
     lengths = []
     for i, (scene, text, audio) in enumerate(zip(content["scenes"], texts, clips)):
         scene["duration"] = planned[i]
@@ -162,6 +319,8 @@ def narrate_template_script(content: dict, language: str, audio_dir: Path, targe
     """
     audio_dir.mkdir(parents=True, exist_ok=True)
     content["language"] = language  # the renderer picks the template's fixed strings by it
+    content["voice"] = content.get("voice") if content.get("voice") in VOICE_IDS else ""
+    content["voiceEngine"] = get_settings().tts_provider
     texts = [scene.get("narration", "").strip() for scene in content["scenes"]]
     table = pronunciations(language, content.get("pronunciations"), content.get("userPronunciations"))
     spoken = [spoken_text(t, table) for t in texts]

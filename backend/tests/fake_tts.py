@@ -28,9 +28,14 @@ def silent_mp3(seconds: float = 1.5) -> bytes:
 def no_real_tts(monkeypatch):
     calls = []
 
-    def fake(text, language):
+    def fake(text, language, *_):
         calls.append((text, language))
         return silent_mp3()
 
     monkeypatch.setattr(narration, "_synthesize_remote", fake)
-    return calls
+    monkeypatch.setattr(narration, "_gemini_wav", lambda *_: pytest.fail("a test reached Gemini TTS"))
+    monkeypatch.setenv("TTS_PROVIDER", "chirp")  # backend/.env may pick gemini
+    from app.core.config import get_settings
+    get_settings.cache_clear()
+    yield calls
+    get_settings.cache_clear()

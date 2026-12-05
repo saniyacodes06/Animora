@@ -76,6 +76,7 @@ export type Project = {
   topic: string | null;
   source_mode?: SourceMode;
   source_text?: string;
+  voice?: string; // narrator voice name; "" = the language's classic voice
   status: "draft" | "archived";
   settings: VideoSettings | null;
   created_at?: string;
@@ -286,6 +287,16 @@ export function useAnimoraApi() {
           body: JSON.stringify({ spoken }),
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't play the preview.");
+        return URL.createObjectURL(await res.blob());
+      },
+      /** One voice saying a fixed line in the project's language, as an object URL to play. */
+      previewVoice: async (id: string, voice: string) => {
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/voice/preview`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ voice }),
+        });
+        if (!res.ok) throw new ApiError(res.status, "Couldn't play the voice.");
         return URL.createObjectURL(await res.blob());
       },
       makeVideo: (id: string) => request<VideoJob>(`/projects/${encodeURIComponent(id)}/videos`, { method: "POST" }),

@@ -21,9 +21,11 @@ import { getTemplate, templateAssetUrl } from "@/features/video-templates/api";
 import type { ScriptContent, TemplateData } from "@/features/video-templates/types";
 import { VideoPanel } from "./VideoPanel";
 import { SharePanel } from "./Growth";
+import { speechLang } from "./MicButton";
 import { ChatPanel } from "./ChatPanel";
 import { SceneDiffView } from "./SceneDiffView";
 import { PronunciationList } from "./PronunciationList";
+import { VoicePicker } from "./VoicePicker";
 import { SceneEditor } from "./SceneEditor";
 import { ArrowIcon, CheckIcon, ErrorNote, Spinner } from "./ui";
 
@@ -175,6 +177,7 @@ export function Studio() {
       onConflict={reload}
       onRefresh={refreshChat}
       expandHref={`/ani-ai/${id}`}
+      lang={speechLang(project?.settings?.language)}
       onTurn={async (turn) => {
         if (!turn.version_id) return void (await refreshChat());
         await reload();
@@ -394,6 +397,12 @@ export function Studio() {
 
           {ready && <div className="flex lg:col-span-2 2xl:col-span-1">{chatPanel}</div>}
         </div>
+      )}
+
+      {ready && project && (
+        <section className="rounded-3xl border border-line bg-card p-6">
+          <VoicePicker project={project} onChange={setProject} />
+        </section>
       )}
 
       {ready && (

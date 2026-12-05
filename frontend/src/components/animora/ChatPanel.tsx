@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ApiError, useAnimoraApi, type ChatMode, type ChatState, type ChatTurn } from "@/lib/animora-api";
+import { MicButton } from "./MicButton";
 import { ErrorNote, Spinner } from "./ui";
 
 const MAX_CHARS = 1000;
@@ -34,6 +35,7 @@ export function ChatPanel({
   onRefresh,
   full = false,
   expandHref,
+  lang = "en-IN",
 }: {
   projectId: string;
   versionId: string | null;
@@ -45,6 +47,8 @@ export function ChatPanel({
   full?: boolean;
   /** Link to open this chat on the Ani-AI page. */
   expandHref?: string;
+  /** Speech recognition language for the mic, e.g. hi-IN. */
+  lang?: string;
 }) {
   const api = useAnimoraApi();
   const hasScript = versionId !== null;
@@ -260,6 +264,7 @@ export function ChatPanel({
               }}
               className="field-sizing-content max-h-48 min-h-9 flex-1 resize-none border-0 bg-transparent py-1.5 text-[15px] leading-relaxed text-ink placeholder:text-muted/70 focus:outline-none"
             />
+            <MicButton lang={lang} disabled={busy} onText={(t) => setText((v) => (v ? `${v} ${t}` : t).slice(0, limit))} />
             {text.length > limit * 0.8 && (
               <span className="self-center text-[11px] text-muted tabular-nums">{text.length}/{limit}</span>
             )}

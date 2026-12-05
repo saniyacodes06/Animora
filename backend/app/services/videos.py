@@ -86,9 +86,16 @@ def run_video_job(job_id: uuid.UUID) -> None:
             target = project.duration_seconds if script.origin == "ai" else None
             content = copy.deepcopy(script.content)
             content["userPronunciations"] = project.pronunciations or []  # the user's list beats lexicon and AI
+            # The saved rate belongs to one voice and engine; another voice is measured again.
+            spoken_by = f"{get_settings().tts_provider}:{project.voice}"
+            if content.get("voicedBy") != spoken_by:
+                content.pop("voiceRate", None)
+            content["voice"] = project.voice
             content = narration.narrate_template_script(content, project.language, audio_dir, target)
-            if "voiceRate" not in script.content:  # later edits of this script reuse the rate (and the cached clips)
-                script.content = {**script.content, "voiceRate": content["voiceRate"]}
+            spoken_by = f"{content['voiceEngine']}:{project.voice}"  # Chirp, if Gemini failed and it stood in
+            if script.content.get("voiceRate") != content["voiceRate"] or script.content.get("voicedBy") != spoken_by:
+                # later edits of this script reuse the rate (and the cached clips)
+                script.content = {**script.content, "voiceRate": content["voiceRate"], "voicedBy": spoken_by}
                 db.commit()
             logger.info("Video job %s: narration took %.1fs", job_id, time.monotonic() - started)
             generation_log.save(run_dir, "scenes.json", content)  # with audio paths, word timings and final durations

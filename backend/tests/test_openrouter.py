@@ -32,3 +32,10 @@ def test_no_stage_models_stays_on_gemini():
     assert p.generate_json("x", {}) == {"from": "gemini"} and router.calls == []
     assert p.generate_json("x", {}, models=["openai/gpt-6-luna"]) == {"from": "openrouter"}
     assert p.last_model_used == "openai/gpt-6-luna"
+
+
+def test_default_models_cover_calls_that_name_none():
+    gemini, router = Fake("gemini"), Fake("openrouter")
+    p = RoutedProvider(gemini, router, default_models=["openai/gpt-6-luna", "gemini-3.8-flash"])
+    assert p.generate_json("chat edit", {}) == {"from": "openrouter"} and router.calls == ["openai/gpt-6-luna"]
+    assert p.generate_json("stage", {}, models=["gemini-3.7-flash"]) == {"from": "gemini"}  # a stage list still wins

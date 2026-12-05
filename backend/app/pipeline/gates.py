@@ -323,7 +323,9 @@ if __name__ == "__main__":
     assert dup, dup
 
     # Mechanism: three steps, in order, back to back; the 2020 origin may not sit in the middle.
-    mech = lambda i, s: {"id": i, "role": "mechanism", "step": s, "scene_type": "explain", "seconds": 10}
+    def mech(i, s):
+        return {"id": i, "role": "mechanism", "step": s, "scene_type": "explain", "seconds": 10}
+
     split = [mech("b1", 1), mech("b2", 2), {"id": "b3", "role": "example", "scene_type": "fact", "seconds": 10}, mech("b4", 3)]
     found = " ".join(story_issues({"beats": split}, 40, ["explain", "fact"], None, None, 1, 9, brief, ("fact",)))
     assert "back to back" in found and "number scene" in found, found

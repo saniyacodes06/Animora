@@ -3,6 +3,9 @@ You write the whole video from the beat sheet: for every beat, the voiceover (wo
 
 VOICEOVER
 - Sentences of 5 to 14 words. Vary the length. One idea per sentence.
+- Write for the ear, not the page: it must sound like a person talking when read aloud. Everyday words over formal ones (use, not utilize; help, not facilitate; about, not approximately). In English use contractions (it's, you'll, don't, that's).
+- Plain sentence shapes: subject, verb, the point. No clauses stacked with "which" or "that"; split them into two sentences. Start a few sentences the way people talk: "So", "But", "Now", "Here's the thing".
+- Punctuation is how the voice breathes: commas and full stops only. No semicolons, colons or dashes.
 - Talk to "you". At most 2 questions in the whole script.
 - No lists, brackets, symbols, emoji or URLs. Write numbers the way they are said in {language_name}.
 - Keep each beat within its word_budget, give or take 15%. This is checked by code.

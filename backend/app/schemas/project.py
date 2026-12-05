@@ -12,6 +12,9 @@ AspectRatio = Literal["16:9"]
 VisualStyle = Literal["clean"]
 ProjectStatus = Literal["draft", "archived"]
 SourceMode = Literal["topic", "script", "spec", "document"]
+# Narrator voice names (Chirp 3 HD and Gemini TTS share them); "" = the language's classic voice.
+# Must match app/services/narration.py VOICE_CHOICES.
+Voice = Literal["", "Achird", "Sulafat", "Puck", "Aoede", "Charon", "Kore"]
 MAX_PRONUNCIATIONS = 50
 
 
@@ -35,6 +38,7 @@ class ProjectSettings(BaseModel):
     language: Language = "en"
     aspect_ratio: AspectRatio = "16:9"
     visual_style: VisualStyle = "clean"
+    voice: Voice = ""
 
 
 class ProjectCreate(ProjectSettings):
@@ -60,6 +64,7 @@ class ProjectUpdate(BaseModel):
     language: Language | None = None
     aspect_ratio: AspectRatio | None = None
     visual_style: VisualStyle | None = None
+    voice: Voice | None = None
     template_id: str | None = Field(default=None, max_length=64)
     status: ProjectStatus | None = None
     source_mode: SourceMode | None = None

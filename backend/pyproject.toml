@@ -36,3 +36,7 @@ include = ["app*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"alembic/**" = ["E402", "F401"]  # generated migrations; env.py imports models after setup
+"tests/**" = ["F811"]  # pytest fixtures are imported and then named as test arguments

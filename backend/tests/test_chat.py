@@ -133,3 +133,13 @@ def test_prompt_shows_ids_settings_and_facts(tmp_path):
     assert all(sid in p for sid in ids(c)) and '"duration_seconds": 60' in p and "RAG cut errors" in p
     assert '"RAG": "rag"' in p and "user: hi" in p
     assert json.loads(json.dumps(chat.response_schema(T)))["properties"]["edits"]["items"]["properties"]["op"]["enum"]
+
+
+def test_a_voice_request_changes_only_the_voice(tmp_path):
+    c = script()
+    provider = Scripted(reply([{"op": "settings", "voice": "Sulafat"}], text="Switched to a warm female voice."))
+    out = turn(provider, c, "use a warm female voice", tmp_path)
+    assert '"Sulafat" = Sulafat (Warm, female)' in provider.prompts[0]
+    assert out.status == "applied" and out.applied.settings == {"voice": "Sulafat"}
+    assert [sc["narration"] for sc in out.applied.content["scenes"]] == [sc["narration"] for sc in c["scenes"]]
+    assert chat.settings_problems({"voice": "Bob"})

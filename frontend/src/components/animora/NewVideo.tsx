@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { listTemplates, templateAssetUrl, type TemplateSummary } from "@/features/video-templates/api";
 import { DEFAULT_TEMPLATE, useAnimoraApi } from "@/lib/animora-api";
+import { MicButton, speechLang } from "./MicButton";
 import { PasteScript } from "./PasteScript";
 import { ArrowIcon, Card, DuoHeading, ErrorNote, FieldLabel, SelectField, Spinner } from "./ui";
 
@@ -186,7 +187,8 @@ export function NewVideo() {
                 </button>
               ))}
             </div>
-            <span className="text-[13px] text-muted tabular-nums">
+            <span className="flex items-center gap-2 text-[13px] text-muted tabular-nums">
+              <MicButton lang={speechLang(language)} onText={(t) => setIdea((v) => (v ? `${v} ${t}` : t).slice(0, MAX))} />
               {idea.length}/{MAX}
             </span>
           </div>
