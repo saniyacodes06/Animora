@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { notFound, useParams, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  ApiError,
   expectedScenes,
   formatTime,
   settingsLine,
@@ -52,6 +53,7 @@ export function Studio() {
   const [scenes, setScenes] = useState<UiScene[]>([]);
   const [phase, setPhase] = useState<Phase>("loading");
   const [error, setError] = useState<string | null>(null);
+  const [missing, setMissing] = useState(false); // no such video, or not this user's
   const [selected, setSelected] = useState(0);
   const [script, setScript] = useState<ScriptContent | null>(null);
   const [template, setTemplate] = useState<TemplateData | null>(null);
@@ -141,6 +143,7 @@ export function Studio() {
           refreshChat();
         }
       } catch (e) {
+        if (e instanceof ApiError && (e.status === 404 || e.status === 422)) return setMissing(true); // 422: not a valid id
         setError(e instanceof Error ? e.message : "Couldn't load this video.");
         setPhase("error");
       }
@@ -160,6 +163,7 @@ export function Studio() {
     return () => clearInterval(t);
   }, [phase]);
 
+  if (missing) notFound();
   const generating = phase === "generating";
   const ready = phase === "ready";
   const pct = ready ? 100 : generating ? Math.round(92 * (1 - Math.exp(-elapsed / 18))) : 0;
@@ -279,12 +283,10 @@ export function Studio() {
       {error && (
         <div className="flex flex-wrap items-center gap-3">
           <ErrorNote>{error}</ErrorNote>
-          {project && (
-            <button type="button" onClick={generate}
-              className="h-11 cursor-pointer rounded-full bg-brand px-5 text-sm font-semibold text-on-brand hover:bg-brand-dark">
-              Try again
-            </button>
-          )}
+          <button type="button" onClick={project ? generate : () => window.location.reload()}
+            className="h-11 cursor-pointer rounded-full bg-brand px-5 text-sm font-semibold text-on-brand hover:bg-brand-dark">
+            {project ? "Try again" : "Reload"}
+          </button>
         </div>
       )}
 

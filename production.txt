@@ -152,6 +152,39 @@ Branch: feat/production-readiness. One entry per concept: what it is, where it l
    reused the cached research; both costs were recorded ($0.0071 + $0.0069) against the user's daily budget.
 
 
+28. Shared AI quota and circuit breaker
+   Where: backend/app/providers/llm/gemini.py (SharedState), backend/app/services/limits.py (take_slot).
+   Why: the free Gemini tier allows ~5 requests a minute per model. Each process used to count on its own, so
+   4 processes made 20 and got 429s. Now the count and "this model is down, skip it" live in Postgres for all.
+
+29. Shared list of used-up voice keys
+   Where: backend/app/services/narration.py (_spent_keys, _mark_spent), stored in cache_entries as a hash.
+   Why: once one worker finds a Gemini TTS key out of its daily quota, the others skip it too for an hour
+   instead of each wasting a call to find out. The key itself is never stored, only its hash.
+
+30. Disk cleanup
+   Where: backend/app/worker.py (prune_files, run hourly with the other housekeeping).
+   Why: debug logs, rendered clips and voice clips piled up forever on the media volume. Files unused for
+   14 days (logs, clips) or 30 days (voices, which cost quota) are deleted; reused ones are touched so they
+   stay. Finished videos are never touched.
+
+
+31. Error pages and graceful failure (frontend)
+   Where: frontend/src/app/error.tsx, global-error.tsx, (studio)/error.tsx; StatusPage.tsx draws them.
+   Why: a crash in one component used to blank the whole page. Now the user sees "Something went wrong"
+   with Try again and a way back, and the header stays so they are never stuck.
+
+32. Real 404s and loading states (frontend)
+   Where: frontend/src/app/not-found.tsx, (studio)/not-found.tsx, (studio)/loading.tsx; Studio.tsx and
+   AniAi.tsx call notFound() for a deleted or someone else's video.
+   Why: a wrong link showed an empty "Untitled" studio with an error; now it is a clear "Nothing here" page.
+
+33. Sign-in at the edge, and plain error messages (frontend)
+   Where: frontend/src/proxy.ts (Clerk), statusMessage() in frontend/src/lib/animora-api.ts.
+   Why: signed-out visitors are sent to sign-in before the page loads, instead of seeing API errors. When
+   the proxy or server answers without a message (502, 429...), the user reads a plain sentence, not "HTTP 502".
+
+
 TESTING
    Test database (Docker; once per machine, then "docker start animora-test-pg"):
      docker run -d --name animora-test-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=animora_test -p 5432:5432 postgres:17-alpine

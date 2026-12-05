@@ -4,6 +4,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable, Sequence
+from datetime import timedelta
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -26,15 +27,56 @@ UNHEALTHY_SECONDS = 300  # circuit breaker: an overloaded or timed-out model is 
 PER_MINUTE_SECONDS = 60  # ...or this long after a requests-per-minute quota error
 PER_DAY_SECONDS = 3600  # ...or this long after the daily quota ran out (it resets at midnight Pacific)
 
-# Model name -> clock time until which it is skipped. Shared by every provider in the process, so a
-# new request does not wait out a timeout another request just hit.
-# ponytail: in-process only; move to Redis if the backend runs as several workers.
-_unhealthy: dict[str, float] = {}
+class SharedState:
+    """The circuit breaker and the per-minute limiter, in Postgres, so every API and worker process sees the
+    same quota: a model one process found overloaded is skipped by all, and 5 requests a minute means 5 in all."""
 
-# Model name -> clock times of its recent requests: a sliding-window rate limiter, so the app waits on
-# purpose instead of collecting 429s (the free tier allows 5 requests per minute per model).
-_recent: dict[str, deque] = {}
-_recent_lock = threading.Lock()
+    def benched(self, models: list[str]) -> set[str]:
+        from app.services import cache
+        return {k.removeprefix("gemini-bench:") for k in cache.live([f"gemini-bench:{m}" for m in models])}
+
+    def bench(self, model: str, seconds: int) -> None:
+        from app.services import cache
+        cache.put(f"gemini-bench:{model}", {}, timedelta(seconds=seconds))
+
+    def clear(self, model: str) -> None:
+        from app.services import cache
+        cache.drop(f"gemini-bench:{model}")
+
+    def take_slot(self, model: str, per_minute: int) -> float:
+        from app.services import limits
+        return limits.take_slot(f"rpm:{model}", per_minute)
+
+
+class MemoryState:
+    """The same in one process, on the provider's clock (tests drive that clock)."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic):
+        self._clock = clock
+        self._until: dict[str, float] = {}  # model -> clock time until which it is skipped
+        self._recent: dict[str, deque] = {}  # model -> times of its requests in the last minute
+        self._lock = threading.Lock()
+
+    def benched(self, models: list[str]) -> set[str]:
+        now = self._clock()
+        return {m for m in models if self._until.get(m, now) > now}
+
+    def bench(self, model: str, seconds: int) -> None:
+        self._until[model] = self._clock() + seconds
+
+    def clear(self, model: str) -> None:
+        self._until.pop(model, None)
+
+    def take_slot(self, model: str, per_minute: int) -> float:
+        with self._lock:
+            now = self._clock()
+            window = self._recent.setdefault(model, deque())
+            while window and window[0] <= now - 60:
+                window.popleft()
+            if len(window) < per_minute:
+                window.append(now)
+                return 0
+            return window[0] + 60 - now
 
 
 def _parse_json(text: str | None) -> dict:
@@ -67,6 +109,7 @@ class GeminiProvider:
         requests_per_minute: int = 0,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
+        state: SharedState | MemoryState | None = None,
     ):
         if not models:
             raise ValueError("At least one Gemini model name is required")
@@ -83,6 +126,7 @@ class GeminiProvider:
         self._sleep = sleep
         self._rpm = requests_per_minute  # 0: no client-side limit (paid tier)
         self._clock = clock
+        self._state = state or SharedState()
 
     def generate_structured(self, prompt: str, response_model: type[T]) -> T:
         return self._call(prompt, response_model)
@@ -97,8 +141,8 @@ class GeminiProvider:
         """Plain text, chunk by chunk. A model that fails before its first chunk is benched and the next one
         is tried; once text has been sent, an error ends the stream."""
         thinking_config = types.ThinkingConfig(thinking_level=thinking.upper()) if thinking else self._thinking
-        now = self._clock()
-        healthy = [m for m in self._models if _unhealthy.get(m, now) <= now]
+        benched = self._state.benched(self._models)
+        healthy = [m for m in self._models if m not in benched]
         last_error: Exception | None = None
         for model in healthy + [m for m in self._models if m not in healthy]:
             if not self._take_slot(model, self._clock() + TOTAL_BUDGET_SECONDS):
@@ -111,7 +155,8 @@ class GeminiProvider:
                         sent = True
                         self.last_model_used = model
                         yield chunk.text
-                _unhealthy.pop(model, None)
+                if model in benched:
+                    self._state.clear(model)
                 return
             except Exception as exc:
                 if sent:
@@ -126,9 +171,9 @@ class GeminiProvider:
         last_error: Exception | None = None
         thinking_config = types.ThinkingConfig(thinking_level=thinking.upper()) if thinking else self._thinking
         # Unhealthy models (overloaded, out of quota or timed out recently) go last, as a last resort.
-        now = self._clock()
         wanted = list(models or self._models)
-        healthy = [m for m in wanted if _unhealthy.get(m, now) <= now]
+        benched = self._state.benched(wanted)
+        healthy = [m for m in wanted if m not in benched]
         models = healthy + [m for m in wanted if m not in healthy]
 
         for model in models:
@@ -159,7 +204,8 @@ class GeminiProvider:
                         "output": getattr(usage, "candidates_token_count", None) or 0,
                         "thinking": getattr(usage, "thoughts_token_count", None) or 0,
                     }
-                    _unhealthy.pop(model, None)
+                    if model in benched:
+                        self._state.clear(model)
                     logger.info("Gemini %s answered in %.1fs", model, self._clock() - started)
                     return result
                 except LLMInvalidOutputError:
@@ -194,20 +240,12 @@ class GeminiProvider:
         that wait would run past the deadline."""
         if not self._rpm:
             return True
-        while True:
-            with _recent_lock:
-                now = self._clock()
-                window = _recent.setdefault(model, deque())
-                while window and window[0] <= now - 60:
-                    window.popleft()
-                if len(window) < self._rpm:
-                    window.append(now)
-                    return True
-                wait = window[0] + 60 - now
-            if now + wait > deadline:
+        while wait := self._state.take_slot(model, self._rpm):
+            if self._clock() + wait > deadline:
                 return False
             logger.info("Gemini %s: %d requests in the last minute, waiting %.1fs", model, self._rpm, wait)
             self._sleep(wait)
+        return True
 
     @staticmethod
     def _bench_seconds(error: str) -> int:
@@ -219,7 +257,7 @@ class GeminiProvider:
         return UNHEALTHY_SECONDS
 
     def _trip(self, model: str, seconds: int = UNHEALTHY_SECONDS) -> None:
-        _unhealthy[model] = self._clock() + seconds
+        self._state.bench(model, seconds)
         logger.warning("Gemini %s marked unhealthy for %ds", model, seconds)
 
     @staticmethod

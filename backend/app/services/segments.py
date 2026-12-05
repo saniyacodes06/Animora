@@ -128,7 +128,7 @@ def plan(content: dict, audio_dir: Path | None = None, version: str | None = Non
 
 
 def cache_dir() -> Path:
-    # ponytail: grows without limit; prune by age (or keep the latest N per project) once disk matters.
+    # The worker deletes clips unused for 14 days (app/worker.py); render() touches the ones it reuses.
     path = (Path(get_settings().media_dir) / "segment-cache").resolve()  # absolute: node runs in renderer/
     path.mkdir(parents=True, exist_ok=True)
     return path
@@ -211,6 +211,9 @@ def render(content: dict, output_dir: Path, name: str, audio_dir: Path | None) -
     p = plan(content, audio_dir)
     cache = cache_dir()
     missing = [s for s in p.segments if not (cache / f"{s.key}.mp4").is_file()]
+    for s in p.segments:
+        if s not in missing:
+            (cache / f"{s.key}.mp4").touch()  # still in use: keeps it from being pruned
     logger.info("Segments: %d of %d to render (%s)", len(missing), len(p.segments),
                 ", ".join(f"{s.kind} {s.units}" for s in missing) or "all cached")
 

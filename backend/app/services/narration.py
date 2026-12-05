@@ -12,6 +12,7 @@ import re
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from pathlib import Path
 
 from typing import get_args
@@ -121,9 +122,26 @@ def _plausible(text: str, wav: bytes) -> bool:
     return seconds <= len(text.split()) / 2 + 2  # 2 words a second is slow speech; +2 s for pauses
 
 
-# Keys whose daily free TTS quota ran out (429). ponytail: per process, cleared on restart; fine while the
-# free tier is ~10 clips a day and 3 a minute per key. Move to a paid key or a shared store for more.
-_spent_keys: set[str] = set()
+SPENT_FOR = timedelta(hours=1)  # a key out of its daily quota is skipped this long, then tried again
+
+
+def _spent_id(key: str) -> str:
+    # The key itself is never stored, only a hash of it.
+    return "tts-spent:" + hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+
+
+def _spent_keys(keys: list[str]) -> set[str]:
+    """Keys whose daily free TTS quota ran out (429), as seen by any process (kept in Postgres)."""
+    from app.services import cache
+    out = cache.live([_spent_id(k) for k in keys])
+    return {k for k in keys if _spent_id(k) in out}
+
+
+def _mark_spent(key: str) -> None:
+    from app.services import cache
+    cache.put(_spent_id(key), {}, SPENT_FOR)
+
+
 _next_key = itertools.count()  # clips start on different keys, so parallel clips share the per-minute limits
 
 
@@ -140,8 +158,9 @@ def _gemini_wav(text: str, voice_name: str) -> bytes:
     error: Exception | None = None
     throttled: set[str] = set()
     start = next(_next_key)
+    spent = _spent_keys(settings.gemini_tts_keys)
     for attempt in range(10):
-        live = [k for k in settings.gemini_tts_keys if k not in _spent_keys]
+        live = [k for k in settings.gemini_tts_keys if k not in spent]
         if not live:
             break
         key = live[(start + attempt) % len(live)]
@@ -161,7 +180,8 @@ def _gemini_wav(text: str, voice_name: str) -> bytes:
             error = exc
             message = str(exc).lower()
             if exc.code == 429 and "per day" in message:
-                _spent_keys.add(key)
+                spent.add(key)
+                _mark_spent(key)
                 continue
             if exc.code == 429:
                 throttled.add(key)
@@ -213,12 +233,15 @@ def synthesize(text: str, language: str, rate: float = 1.0, voice: str | None = 
     key = hashlib.sha256(f"{key_name}\n{text}".encode("utf-8")).hexdigest()
     cached = _cache_dir() / f"{key}.mp3"
     if cached.exists():
+        cached.touch()  # in use: the worker prunes clips unused for 30 days
         return cached.read_bytes()
     if provider == "gemini":
         # The voice is fetched once; other speaking rates are made locally from it (no extra Gemini calls).
         base_key = f"gemini|{name}|{settings.gemini_tts_model}|plain\n{text}"
         base = _cache_dir() / (hashlib.sha256(base_key.encode("utf-8")).hexdigest() + ".wav")
-        if not base.exists():
+        if base.exists():
+            base.touch()
+        else:
             base.write_bytes(_gemini_wav(text, name))
         audio = _to_mp3(base.read_bytes(), rate)
     else:

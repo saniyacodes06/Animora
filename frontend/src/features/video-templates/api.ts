@@ -1,3 +1,4 @@
+import { statusMessage } from "@/lib/animora-api";
 import type { ScriptContent, TemplateData } from "./types";
 
 const API = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
@@ -12,8 +13,10 @@ export type TemplateSummary = {
 };
 
 async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API}/api/v1${path}`);
-  if (!res.ok) throw new Error(`Request failed (HTTP ${res.status})`);
+  const res = await fetch(`${API}/api/v1${path}`).catch(() => {
+    throw new Error("Couldn't reach Animora. Check your internet connection and try again.");
+  });
+  if (!res.ok) throw new Error(statusMessage(res.status));
   return res.json() as Promise<T>;
 }
 

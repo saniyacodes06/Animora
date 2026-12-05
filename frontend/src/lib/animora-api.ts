@@ -99,6 +99,19 @@ export type ScriptVersion = {
   created_at?: string;
 };
 
+/** What to tell the user when the server sent no message of its own (e.g. the proxy answered). */
+export function statusMessage(status: number): string {
+  if (status === 401) return "Please sign in to continue.";
+  if (status === 403) return "You don't have access to this.";
+  if (status === 404) return "This wasn't found. It may have been deleted.";
+  if (status === 413) return "That file is too big.";
+  if (status === 429) return "Too many requests right now. Please wait a minute and try again.";
+  if (status === 502 || status === 503 || status === 504)
+    return "Animora is busy or restarting. Please try again in a minute.";
+  if (status >= 500) return "Something went wrong on our side. Please try again.";
+  return `Something went wrong (error ${status}). Please try again.`;
+}
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -187,7 +200,7 @@ export function useAnimoraApi() {
         try {
           res = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
         } catch {
-          throw new ApiError(0, "Couldn't reach the Animora server. Check that the backend is running.");
+          throw new ApiError(0, "Couldn't reach Animora. Check your internet connection and try again.");
         }
         if (res.status !== 401 || skipCache) return res;
       }
@@ -206,10 +219,10 @@ export function useAnimoraApi() {
         });
       } catch (e) {
         if (e instanceof ApiError) throw e;
-        throw new ApiError(0, "Couldn't reach the Animora server. Check that the backend is running.");
+        throw new ApiError(0, "Couldn't reach Animora. Check your internet connection and try again.");
       }
       if (!res.ok) {
-        let message = `Request failed (HTTP ${res.status})`;
+        let message = statusMessage(res.status);
         let detail: Record<string, unknown> | undefined;
         try {
           const body = await res.json();
@@ -349,7 +362,7 @@ export function useAnimoraApi() {
           body: JSON.stringify({ mode: "general", message }),
         });
         if (!res.ok || !res.body) {
-          let detail = `Request failed (HTTP ${res.status})`;
+          let detail = statusMessage(res.status);
           try {
             const body = await res.json();
             if (typeof body?.detail === "string") detail = body.detail;

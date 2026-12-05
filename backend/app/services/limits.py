@@ -7,7 +7,7 @@ import logging
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -36,23 +36,52 @@ def _since(window: timedelta):
     return func.now() - window
 
 
+def _wait(db: Session, user_id: uuid.UUID | None, action: str, most: int, window: timedelta) -> int:
+    """Seconds until one more `action` fits in the window (0: it fits now)."""
+    who = UsageEvent.user_id.is_(None) if user_id is None else UsageEvent.user_id == user_id
+    recent = (who, UsageEvent.action == action, UsageEvent.created_at > _since(window))
+    count = db.scalar(select(func.count()).select_from(UsageEvent).where(*recent))
+    if count < most:
+        return 0
+    oldest = db.scalar(select(func.min(UsageEvent.created_at)).where(*recent))
+    return max(1, int((oldest + window - db.scalar(select(func.now()))).total_seconds()) + 1)
+
+
+def _lock(db: Session, key: str) -> None:
+    # One check at a time per key, so two parallel requests can't both take the last slot.
+    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": key})
+
+
 def hit(db: Session, user_id: uuid.UUID, action: str) -> None:
     """Counts one `action` for the user, or raises RateLimited if that would pass a limit."""
-    # One check at a time per user and action, so two parallel requests can't both take the last slot.
-    db.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"{user_id}:{action}"})
+    _lock(db, f"{user_id}:{action}")
     for most, window in LIMITS[action]:
-        times = select(UsageEvent.created_at).where(
-            UsageEvent.user_id == user_id, UsageEvent.action == action, UsageEvent.created_at > _since(window))
-        count = db.scalar(select(func.count()).select_from(times.subquery()))
-        if count >= most:
-            oldest = db.scalar(select(func.min(UsageEvent.created_at)).where(
-                UsageEvent.user_id == user_id, UsageEvent.action == action, UsageEvent.created_at > _since(window)))
-            now = db.scalar(select(func.now()))
-            wait = max(1, int((oldest + window - now).total_seconds()) + 1)
+        if wait := _wait(db, user_id, action, most, window):
             per = "hour" if window == HOUR else "day"
             raise RateLimited(f"You've reached {most} per {per} for this. Try again in {_human(wait)}.", wait)
     db.add(UsageEvent(user_id=user_id, action=action))
     db.commit()
+
+
+def take_slot(action: str, per_minute: int) -> int:
+    """App-wide (not per user) requests-per-minute limit, e.g. a free-tier model's quota, shared by every
+    process. Claims a slot and returns 0, or returns the seconds until one frees up."""
+    with SessionLocal() as db:
+        _lock(db, action)
+        if wait := _wait(db, None, action, per_minute, timedelta(minutes=1)):
+            return wait
+        db.add(UsageEvent(user_id=None, action=action))
+        db.commit()
+        return 0
+
+
+def purge_slots() -> int:
+    """Deletes take_slot() rows older than an hour (they only matter for a minute)."""
+    with SessionLocal() as db:
+        n = db.execute(delete(UsageEvent).where(
+            UsageEvent.action.startswith("rpm:"), UsageEvent.created_at < _since(HOUR))).rowcount
+        db.commit()
+        return n
 
 
 def _human(seconds: int) -> str:

@@ -37,3 +37,17 @@ def purge() -> int:
         n = db.execute(delete(CacheEntry).where(CacheEntry.expires_at <= func.now())).rowcount
         db.commit()
         return n
+
+
+def live(keys: list[str]) -> set[str]:
+    """Which of these keys have an unexpired entry (one query; used as shared "blocked until" flags)."""
+    if not keys:
+        return set()
+    with SessionLocal() as db:
+        return set(db.scalars(select(CacheEntry.key).where(CacheEntry.key.in_(keys), CacheEntry.expires_at > func.now())))
+
+
+def drop(key: str) -> None:
+    with SessionLocal() as db:
+        db.execute(delete(CacheEntry).where(CacheEntry.key == key))
+        db.commit()

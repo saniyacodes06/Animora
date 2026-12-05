@@ -17,15 +17,6 @@ VALID_JSON = (
 MAIN, FALLBACK_1, FALLBACK_2 = "main-model", "fallback-1", "fallback-2"
 
 
-@pytest.fixture(autouse=True)
-def _fresh_circuit_breaker():
-    gemini._unhealthy.clear()
-    gemini._recent.clear()
-    yield
-    gemini._unhealthy.clear()
-    gemini._recent.clear()
-
-
 class _Response:
     def __init__(self, text):
         self.text = text
@@ -55,12 +46,14 @@ class _Clock:
 
 
 def make_provider(outcomes, models=(MAIN, FALLBACK_1, FALLBACK_2)):
+    clock = _Clock()
     provider = GeminiProvider(
         api_key="test-key",
         models=list(models),
         timeout_seconds=5,
         sleep=lambda s: None,
-        clock=_Clock(),
+        clock=clock,
+        state=gemini.MemoryState(clock),
     )
     fake_models = _FakeModels(outcomes)
     provider._client = type("FakeClient", (), {"models": fake_models})()

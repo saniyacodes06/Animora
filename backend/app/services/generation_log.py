@@ -1,6 +1,6 @@
 """Saves everything a generation produces under media/generations/<project_id>/, for debugging and prompt tuning.
 
-ponytail: plain files on local disk, no cleanup; move to a DB table or bucket if this needs to survive deploys.
+Kept on the shared media volume (survives deploys); the worker deletes runs older than 14 days (app/worker.py).
 """
 
 import json

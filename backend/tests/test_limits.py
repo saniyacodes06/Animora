@@ -70,3 +70,51 @@ def test_paid_models_stop_at_the_daily_budget_and_free_ones_answer(monkeypatch):
             RoutedProvider(Free(), paid, ["openai/luna"], user_id=me).generate_json("p", {})  # nothing free to fall back to
     finally:
         get_settings.cache_clear()
+
+
+def test_per_minute_slots_are_shared_by_every_process():
+    # Two providers stand in for two processes: they share one quota through Postgres.
+    import uuid as _uuid
+
+    from app.providers.llm.gemini import SharedState
+    model = f"test-model-{_uuid.uuid4().hex[:8]}"
+    a, b = SharedState(), SharedState()
+    assert a.take_slot(model, 2) == 0
+    assert b.take_slot(model, 2) == 0
+    assert 1 <= a.take_slot(model, 2) <= 61  # third request in the minute must wait, whichever process asks
+
+
+def test_a_benched_model_is_skipped_by_every_process_until_cleared():
+    import uuid as _uuid
+
+    from app.providers.llm.gemini import SharedState
+    model = f"test-model-{_uuid.uuid4().hex[:8]}"
+    SharedState().bench(model, 300)
+    assert SharedState().benched([model, "other"]) == {model}
+    SharedState().clear(model)
+    assert SharedState().benched([model]) == set()
+
+
+def test_worker_prunes_unused_media_files_but_not_videos(monkeypatch, tmp_path):
+    import os
+    import time
+
+    from app import worker
+    from app.core.config import get_settings
+    monkeypatch.setenv("MEDIA_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    old, fresh = tmp_path / "segment-cache" / "old.mp4", tmp_path / "segment-cache" / "fresh.mp4"
+    run = tmp_path / "generations" / "p1" / "run" / "brief.json"
+    video = tmp_path / "job1" / "video.mp4"
+    for f in (old, fresh, run, video):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b"x")
+    month_ago = time.time() - 31 * 86400
+    for f in (old, run, video):
+        os.utime(f, (month_ago, month_ago))
+    try:
+        assert worker.prune_files() == 2
+    finally:
+        get_settings.cache_clear()
+    assert fresh.exists() and video.exists()
+    assert not old.exists() and not (tmp_path / "generations" / "p1").exists()

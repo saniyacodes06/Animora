@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { notFound, useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
+  ApiError,
   DEFAULT_TEMPLATE,
   toScenes,
   useAnimoraApi,
@@ -191,6 +192,7 @@ function Conversation({ id, onActivity }: { id: string; onActivity: () => void }
   const [scenes, setScenes] = useState<UiScene[]>([]);
   const [chat, setChat] = useState<ChatState | null | undefined>(undefined); // undefined while loading
   const [diffs, setDiffs] = useState<Record<string, SceneDiff>>({});
+  const [missing, setMissing] = useState(false);
 
   const show = useCallback((v: ScriptVersion | null) => {
     setVersionId(v ? String(v.id) : null);
@@ -209,9 +211,11 @@ function Conversation({ id, onActivity }: { id: string; onActivity: () => void }
         show(v);
         setChat(c);
       },
-      () => setChat(null),
+      (e) => (e instanceof ApiError && (e.status === 404 || e.status === 422) ? setMissing(true) : setChat(null)),
     );
   }, [api, id, show]);
+
+  if (missing) notFound();
 
   if (chat === undefined) {
     return (

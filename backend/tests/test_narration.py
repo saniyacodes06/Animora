@@ -117,7 +117,9 @@ def test_gemini_moves_to_the_next_key_when_one_is_out_of_quota_and_rejects_padde
     monkeypatch.setenv("GEMINI_API_KEY2", "k2")
     monkeypatch.setenv("GEMINI_API_KEY3", "k3")
     monkeypatch.setattr(narration.time, "sleep", lambda s: None)
-    monkeypatch.setattr(narration, "_spent_keys", set())
+    from app.services import cache
+    for k in ("k1", "k2", "k3"):
+        cache.drop(narration._spent_id(k))
     monkeypatch.setattr(narration, "_next_key", iter(range(100)))
     get_settings.cache_clear()
     # padded clips (far longer than the text) first, then a good one
@@ -141,5 +143,6 @@ def test_gemini_moves_to_the_next_key_when_one_is_out_of_quota_and_rejects_padde
     finally:
         get_settings.cache_clear()
     assert used == ["k1", "k3", "k2", "k3"]  # k1 out for the day; the rest take turns
-    assert narration._spent_keys == {"k1"}
+    assert narration._spent_keys(["k1", "k2", "k3"]) == {"k1"}  # shared with every process, for an hour
+    cache.drop(narration._spent_id("k1"))
     assert len(wav) == len(_wav(2.0))

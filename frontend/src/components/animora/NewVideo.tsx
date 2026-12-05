@@ -46,9 +46,11 @@ export function NewVideo() {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const style = templates?.find((t) => t.id === templateId)?.name;
-  useEffect(() => {
+  const loadTemplates = () => {
+    setTemplates(null);
     listTemplates().then(setTemplates, () => setTemplates([]));
-  }, []);
+  };
+  useEffect(loadTemplates, []);
 
   /** An empty project with these settings, opened in the Studio where the chat starts the script. */
   async function startInChat() {
@@ -208,6 +210,13 @@ export function NewVideo() {
           <FieldLabel>Template</FieldLabel>
           <div role="radiogroup" aria-label="Template" className="grid gap-2.5 sm:grid-cols-2">
             {templates === null && <Spinner />}
+            {templates?.length === 0 && (
+              <p className="m-0 text-sm text-muted">
+                Couldn&apos;t load the styles, so the default style will be used.{" "}
+                <button type="button" onClick={loadTemplates}
+                  className="cursor-pointer font-semibold text-brand underline hover:text-brand-dark">Try again</button>
+              </p>
+            )}
             {templates?.map((t) => {
               const on = templateId === t.id;
               return (
