@@ -16,7 +16,13 @@ export type VideoSettings = {
   animationStyle?: string;
   templateId?: string;
   voice?: string; // narrator voice name; "" = the language's classic voice
+  soundEffects?: boolean; // whoosh on cuts, pop on steps, ding at the end
+  webResearch?: string; // "Auto" | "Always" | "Off": search the live web for recent facts
+  useLibrary?: boolean; // research reads and cites the user's library documents
 };
+
+/** A document in the user's knowledge base. */
+export type LibraryDoc = { id: string; title: string; origin: string; chars: number; created_at: string };
 
 // The screens use display labels; the backend uses codes and integer seconds.
 const LANGUAGE_CODE: Record<string, string> = { English: "en", Hindi: "hi", Hinglish: "hinglish", Marathi: "mr" };
@@ -54,6 +60,9 @@ function toBackendProject(body: { title: string; topic: string; settings: VideoS
     audience: AUDIENCE_CODE[s.audience ?? "Everyone"] ?? "general",
     explanation_level: LEVEL_CODE[s.level ?? "Beginner"] ?? "beginner",
     voice: s.voice ?? "",
+    sound_effects: s.soundEffects ?? true,
+    use_library: s.useLibrary ?? false,
+    web_research: ({ Auto: "auto", Always: "on", Off: "off" } as Record<string, string>)[s.webResearch ?? "Auto"] ?? "auto",
   };
 }
 
@@ -331,6 +340,27 @@ export function useAnimoraApi() {
         if (!res.ok) throw new ApiError(res.status, "Couldn't load the video.");
         return URL.createObjectURL(await res.blob());
       },
+      /** The captions as a subtitle file (srt or vtt), downloaded under the given name. */
+      downloadSubtitles: async (id: string, jobId: string, fmt: "srt" | "vtt") => {
+        const res = await authFetch(
+          `${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/subtitles.${fmt}`);
+        if (!res.ok) throw new ApiError(res.status, res.status === 409 ? "Make the video again to get subtitles." : "Couldn't download the subtitles.");
+        const url = URL.createObjectURL(await res.blob());
+        const a = Object.assign(document.createElement("a"), { href: url, download: `animora-video.${fmt}` });
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+      library: () => request<LibraryDoc[]>("/library"),
+      libraryAddPdf: (file: File) =>
+        request<LibraryDoc>(`/library/pdf?filename=${encodeURIComponent(file.name)}`, {
+          method: "POST",
+          body: file,
+          headers: { "Content-Type": "application/pdf" },
+        }),
+      libraryAddUrl: (url: string) => request<LibraryDoc>("/library/url", { method: "POST", body: JSON.stringify({ url }) }),
+      libraryAddText: (title: string, text: string) =>
+        request<LibraryDoc>("/library/text", { method: "POST", body: JSON.stringify({ title, text }) }),
+      libraryDelete: (docId: string) => request<void>(`/library/${encodeURIComponent(docId)}`, { method: "DELETE" }),
       /** Build the video from a PDF: research reads it instead of the model's memory. */
       attachPdf: (id: string, file: File) =>
         request<SourceInfo>(`/projects/${encodeURIComponent(id)}/source/pdf?filename=${encodeURIComponent(file.name)}`, {

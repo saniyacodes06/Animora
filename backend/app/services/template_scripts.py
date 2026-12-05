@@ -19,7 +19,7 @@ from app.pipeline.chain import (
     run_chain,
 )
 from app.providers.llm.base import LLMProvider
-from app.services import cache, generation_log, script_edits, user_scripts
+from app.services import cache, generation_log, library, script_edits, user_scripts, web_research
 from app.video_templates import ScriptValidationError, build_prompt, build_response_schema, registry, validate_script
 
 logger = logging.getLogger(__name__)
@@ -97,7 +97,9 @@ def generate_template_script(db: Session, provider: LLMProvider, project: Projec
     })
     logger.info("Generating script for project %s with %s (%s pipeline), saving to %s", project.id, template.id, pipeline, run_dir)
 
-    raw = run_chain(provider, project, template, run_dir, cache=cache) if pipeline == "chain" else _single_prompt(provider, project, template, run_dir)
+    raw = run_chain(provider, project, template, run_dir, cache=cache,
+                    search=lambda topic, kind: web_research.search(topic, kind, project.owner_id),
+                    library=lambda topic: library.pages(db, project.owner_id, topic)) if pipeline == "chain" else _single_prompt(provider, project, template, run_dir)
     clean, warnings = validate_script(template, raw)
     if warnings:
         logger.info("Script warnings: %s", warnings)

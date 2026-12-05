@@ -18,10 +18,10 @@ from pathlib import Path
 from app.core.config import get_settings
 from app.pipeline import gates
 from app.providers.llm.base import LLMError, LLMProvider
-from app.services import generation_log, sources
+from app.services import generation_log, sources, web_research
 from app.services.narration import PAD_SECONDS, TRANSITION_SECONDS, VOICES
 from app.services.narration import pronunciations as narration_table
-from app.video_templates import ScriptValidationError, Template, validate_script
+from app.video_templates import ScriptValidationError, Template, validate_script, visuals
 from app.video_templates.ai_schema import describe_scenes, slot_properties  # noqa: F401
 
 logger = logging.getLogger(__name__)
@@ -65,6 +65,8 @@ RESEARCH_SCHEMA = {
         }, "required": ["term"]},
         "key_facts": {"type": "array", "items": {"type": "object", "properties": {
             "id": _str, "fact": _str, "number": _str, "unit": _str, "period": _str, "source": _str,
+            "source_id": {"type": "string", "description": "W1, W2, ... when taken from a web result"},
+            "quote": {"type": "string", "description": "Exact words copied from that web result"},
             "confidence": {"type": "string", "enum": ["high", "medium", "low"]},
         }, "required": ["id", "fact", "source", "confidence"]}},
         "misconceptions": {"type": "array", "items": {"type": "object", "properties": {"belief": _str, "truth": _str}}},
@@ -152,7 +154,7 @@ def _write_schema(template: Template, count: int | None = None) -> dict:
 def slot_names(template: Template) -> list[str]:
     """Every slot the AI writes (a flow's lit node is set by the pipeline, not the AI)."""
     names = {s.name for t in template.manifest.scenes for s in template.slots(t)}
-    return sorted(n for n in names if not n.endswith("Active"))
+    return sorted(n for n in names if not visuals.pipeline_slot(n))
 
 
 def _beat_plan(template: Template, beats: list[dict]) -> str:
@@ -161,7 +163,7 @@ def _beat_plan(template: Template, beats: list[dict]) -> str:
         stype = b.get("scene_type")
         if stype not in template.scenes:
             continue
-        specs = [s for s in template.slots(stype) if not s.name.endswith("Active")]
+        specs = [s for s in template.slots(stype) if not visuals.pipeline_slot(s.name)]
         needed = [s.name for s in specs if not s.optional]
         optional = [s.name for s in specs if s.optional]
         step = f", step {b['step']}" if b.get("role") == "mechanism" and b.get("step") else ""
@@ -235,9 +237,11 @@ class TopicRefused(ValueError):
 
 class Chain:
     def __init__(self, provider: LLMProvider, project, template: Template, run_dir: Path,
-                 stage_models: dict[str, list[str]] | None = None, cache=None):
+                 stage_models: dict[str, list[str]] | None = None, cache=None, search=None, library=None):
         self.provider = provider
         self.cache = cache  # app.services.cache in the app; None in tests and model comparisons
+        self.search = search  # (topic, kind) -> web pages; web_research.search in the app, None in tests
+        self.library = library  # topic -> the user's library chunks as pages (L1, L2, ...), when the project uses it
         # Per-stage model lists: the argument (model comparisons) or STAGE_MODELS.
         self.stage_models = get_settings().stage_models if stage_models is None else stage_models
         self.usage: list[dict] = []
@@ -264,6 +268,7 @@ class Chain:
         self.flow_prefix = {t: layer.slot for t in scenes for layer in template.scenes[t].layers if layer.kind == "flow"}
         self.flow_types = tuple(self.flow_prefix)
         self.compare_types = tuple(t for t in scenes if t == "compare")
+        self.chart_types = tuple(t for t in scenes if any(x.kind == "chart" for x in template.scenes[t].layers))
 
     def ask(self, stage: str, prompt: str, schema: dict, thinking: str = "low", cache_days: int = 0) -> dict:
         """One AI call. With cache_days (and a cache), the reply to this exact prompt is reused for that long."""
@@ -327,14 +332,23 @@ class Chain:
     # Stages -----------------------------------------------------------------------------------------
 
     def research(self) -> dict:
+        # Live web pages for recent and news topics (not when the user gave their own document).
+        kind, pages = "evergreen", []
+        if self.search and getattr(self.project, "source_mode", "topic") != "document":
+            kind = web_research.decide(self.project.topic, getattr(self.project, "web_research", "auto"))
+            pages = self.search(self.project.topic, kind) if kind != "evergreen" else []
+        if self.library and getattr(self.project, "use_library", False):
+            pages = pages + self.library(self.project.topic)
+        if pages:
+            generation_log.save(self.run_dir, "1-web-pages.json", pages)
         prompt = _fill("research", preamble=self.preamble, topic=self.project.topic.strip(),
-                       source=source_block(self.project))
+                       source=source_block(self.project) + web_research.prompt_block(pages))
         # Same topic, settings and source: same facts. A regenerate reuses them for a week (skips ~10 s and a call).
         brief = self.ask("1-research", prompt, RESEARCH_SCHEMA, thinking="low", cache_days=7)
         safety = brief.get("safety") or {}
         if safety.get("allowed") is False:
             raise TopicRefused(safety.get("reason") or "This topic can't be made into a video.")
-        return gates.clean_brief(brief)
+        return gates.clean_brief(web_research.verify(brief, pages, kind))
 
     def story(self, brief: dict) -> dict:
         t, rules = self.template, self.template.manifest.rules
@@ -375,12 +389,16 @@ class Chain:
         number scene without an exact, sourced number of its own becomes a plain one."""
         r = self.template.manifest.rules
         plain = next((t for t in self.template.manifest.scenes if t not in self.number_types
-                      and t not in self.flow_types + self.compare_types and t not in (r.first, r.last)), None)
+                      and t not in self.flow_types + self.compare_types and t not in (r.first, r.last)
+                and not any(x.kind in visuals.VISUALS for x in self.template.scenes[t].layers)), None)
         facts = {f.get("id"): f for f in self.brief.get("key_facts") or []}
         for b in story.get("beats") or []:
             stype = b.get("scene_type")
             if self.flow_types and b.get("role") == "mechanism" and stype not in self.flow_types and stype not in (r.first, r.last):
                 b["scene_type"] = self.flow_types[0]
+            elif stype in self.chart_types and plain and sum(
+                    gates.exact_value(facts.get(i, {})) for i in b.get("fact_ids") or []) < 2:
+                b["scene_type"] = plain  # a chart needs 2 or more exact, sourced numbers
             elif stype in self.number_types and plain and (
                     b.get("role") == "mechanism" or not any(gates.exact_number(facts.get(i, {})) for i in b.get("fact_ids") or [])):
                 b["scene_type"] = plain
@@ -531,6 +549,8 @@ class Chain:
         left = self.gate_issues(brief, story, written, pronunciations)
         final = self.assemble(story, written, pronunciations)
         final["facts"] = brief.get("key_facts") or []  # the chat may only add numbers from these
+        visuals.sources(self.template, final["scenes"], final["facts"], brief.get("web_sources") or [],
+                        brief.get("research") or "evergreen")
         summary = {
             "scores": scores,
             "ships_clean": bool(scores) and all(v >= SCORE_TO_SHIP for v in scores.values()) and not left,
@@ -601,6 +621,6 @@ class Chain:
 
 
 def run_chain(provider: LLMProvider, project, template: Template, run_dir: Path,
-              stage_models: dict[str, list[str]] | None = None, cache=None) -> dict:
+              stage_models: dict[str, list[str]] | None = None, cache=None, search=None, library=None) -> dict:
     """Returns the raw script (title + scenes) for validate_script()."""
-    return Chain(provider, project, template, run_dir, stage_models, cache).run()
+    return Chain(provider, project, template, run_dir, stage_models, cache, search, library).run()

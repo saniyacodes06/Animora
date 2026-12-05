@@ -49,9 +49,9 @@ def render_template_script_full(content: dict, output_dir: Path, name: str, audi
     script_path = output_dir / f"{name}-script.json"
     script_path.write_text(json.dumps(content), encoding="utf-8")
     out = output_dir / f"{name}.mp4"
-    args = ["node", "render.mjs", str(script_path), str(out)]
+    args = ["node", "render.mjs", str(script_path.resolve()), str(out.resolve())]  # node runs in renderer/
     if audio_dir is not None:
-        args.append(str(audio_dir))
+        args.append(str(audio_dir.resolve()))
     result = subprocess.run(
         args,
         cwd=RENDERER_DIR,

@@ -39,6 +39,12 @@ BANNED = {
 }
 
 
+def exact_value(fact: dict) -> bool:
+    """A fact a chart may plot: high confidence and one exact value (the fact's text may name a period like FY 2025-26)."""
+    number = str(fact.get("number") or "").strip()
+    return fact.get("confidence") == "high" and len(DIGITS.findall(number)) == 1 and not RANGE.search(number)
+
+
 def exact_number(fact: dict) -> bool:
     """A fact a number scene may show: high confidence and one exact value, not a range or an estimate."""
     number = str(fact.get("number") or "").strip()
@@ -310,7 +316,7 @@ def visual_issues(scenes: list[dict], narration: list[dict], beats: list[dict] |
                     if value in numbers_shown:
                         issues.append((bid, f"'{value}' is already on screen in beat {numbers_shown[value]}; show a different fact."))
                     numbers_shown.setdefault(value, bid)
-                if name == "number" and brief is not None:
+                if (name == "number" or name.endswith(("Value", "Date"))) and brief is not None:
                     found = [_norm_number(n) for n in DIGITS.findall(value)]
                     if not found or any(n not in known for n in found):
                         issues.append((bid, f"The number '{value}' is not a number from the brief; use a brief fact's number exactly."))

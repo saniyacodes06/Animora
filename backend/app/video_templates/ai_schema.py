@@ -6,6 +6,7 @@ schema and prompt pick it up automatically.
 
 from __future__ import annotations
 
+from .visuals import pipeline_slot
 from .icons import icon_names
 from .models import Template
 
@@ -19,6 +20,8 @@ def slot_properties(template: Template) -> dict:
     slot_props: dict[str, dict] = {}
     for scene_type in template.manifest.scenes:
         for s in template.slots(scene_type):
+            if pipeline_slot(s.name):
+                continue
             desc = s.hint or s.name
             if s.maxChars:
                 desc += f" (max {s.maxChars} characters)"
@@ -70,6 +73,8 @@ def describe_scenes(template: Template) -> list[str]:
             f"\n- {name} ({scene.duration.min:g} to {scene.duration.max:g} seconds): {scene.purpose}"
         )
         for s in template.slots(name):
+            if pipeline_slot(s.name):
+                continue
             limit = f", max {s.maxChars} chars" if s.maxChars else ""
             opt = ", optional" if s.optional and s.kind != "choice" else ""
             kind = {"image": "icon name" if icons else "image keyword", "choice": "one of: " + ", ".join(s.options or [])}.get(s.kind, "text")

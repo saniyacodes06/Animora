@@ -24,6 +24,7 @@ LIMITS: dict[str, list[tuple[int, timedelta]]] = {
     "growth": [(30, HOUR)],  # social posts and topic ideas
     "voice_preview": [(40, HOUR)],
     "source": [(20, HOUR)],  # PDF and web page downloads
+    "library_search": [(60, HOUR)],  # each one is a paid embedding call
 }
 
 class RateLimited(Exception):

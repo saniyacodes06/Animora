@@ -78,9 +78,32 @@ class Highlight(_Strict):
 
 Enter = Literal["none", "fade", "slide-up", "zoom-in", "pop"]
 
+# Layers drawn from N numbered items (<slot>1..<slot>N, minNodes..maxNodes of them). Per item: the label (the
+# layer's maxChars) plus these extra slots (suffix, kind, maxChars, hint, optional).
+ITEM_SLOTS: dict[str, list[tuple[str, str, int | None, str, bool]]] = {
+    "flow": [("Icon", "image", None, "Icon of node {i}", True)],
+    "chart": [("Value", "text", 12, "Value of bar or point {i}: one number exactly as in the brief, digits only "
+                                    "(1250, 4.5, 21.7)", False)],
+    "timeline": [("Date", "text", 12, "Date of event {i}: a year (2016) or month and year (Oct 2026), from the brief", False),
+                 ("Icon", "image", None, "Icon of event {i}", True)],
+    "diagram": [("Icon", "image", None, "Icon of node {i}", True)],
+    "map": [("At", "text", None, "Set by the pipeline: lat,lon of the place", True)],
+}
+# Whole-layer slots (suffix, kind, maxChars, hint, optional, options for choices).
+LAYER_SLOTS: dict[str, list[tuple[str, str, int | None, str, bool, list[str] | None]]] = {
+    "flow": [("Active", "choice", None, "Which node is lit up (set by the pipeline for mechanism steps)", True, "nodes")],
+    "chart": [("Kind", "choice", None, "bar to compare things; line for change over time (3 or more points)", True, ["bar", "line"]),
+              ("Unit", "text", 12, "Unit of every value, the same for all (%, crore, km, billion)", True, None),
+              ("Highlight", "choice", None, "Which bar or point is the key one (auto: the largest bar, the last point)", True, "auto+nodes"),
+              ("Source", "text", 40, "Where the numbers come from, e.g. NPCI, 2026", False, None)],
+    "timeline": [("Source", "text", 40, "Where the dates come from", True, None)],
+    "diagram": [("Edges", "text", 60, "Arrows between nodes by number, comma separated: 1>2, 2>3, 3>1", False, None)],
+    "map": [("Focus", "choice", None, "india for places in India, world otherwise", True, ["india", "world"])],
+}
+
 
 class Layer(_Strict):
-    kind: Literal["image", "text", "rect", "caption", "flow"]
+    kind: Literal["image", "text", "rect", "caption", "flow", "chart", "timeline", "diagram", "map"]
     box: Box
     # fixed content
     src: str | None = None
@@ -100,7 +123,7 @@ class Layer(_Strict):
     maxWords: int = Field(default=3, gt=0)
     # flow layer: a row of icon nodes joined by arrows, one lit up. Its slots are <slot>1..<slot>N (labels,
     # maxChars each), <slot>1Icon..<slot>NIcon (icons) and <slot>Active (which node is lit, from 1).
-    minNodes: int = Field(default=3, gt=1)
+    minNodes: int = Field(default=3, gt=0)
     maxNodes: int = Field(default=4, gt=1)
     # look and motion
     style: str | None = None
@@ -113,9 +136,9 @@ class Layer(_Strict):
             if self.slot or self.src or self.text:
                 raise ValueError("a caption layer shows the narration; it takes no slot, src or text")
             return self
-        if self.kind == "flow":
+        if self.kind in ITEM_SLOTS:
             if not self.slot or not self.maxChars or self.minNodes > self.maxNodes:
-                raise ValueError("a flow layer needs a slot, maxChars, and minNodes <= maxNodes")
+                raise ValueError(f"a {self.kind} layer needs a slot, maxChars, and minNodes <= maxNodes")
             return self
         if self.choices is not None:
             if self.kind != "image" or not self.slot or not self.choices:
@@ -177,15 +200,18 @@ class Template(BaseModel):
         for layer in self.scenes[scene_type].layers:
             if layer.slot is None:
                 continue
-            if layer.kind == "flow":
+            if layer.kind in ITEM_SLOTS:
                 for i in range(1, layer.maxNodes + 1):
                     specs.append(SlotSpec(name=f"{layer.slot}{i}", kind="text", maxChars=layer.maxChars,
-                                          hint=f"Label of node {i}. {layer.hint}".strip(), optional=i > layer.minNodes))
-                    specs.append(SlotSpec(name=f"{layer.slot}{i}Icon", kind="image", maxChars=None,
-                                          hint=f"Icon of node {i}", optional=True))
-                specs.append(SlotSpec(name=f"{layer.slot}Active", kind="choice", maxChars=None, optional=True,
-                                      hint="Which node is lit up (set by the pipeline for mechanism steps)",
-                                      options=[str(i) for i in range(1, layer.maxNodes + 1)]))
+                                          hint=f"Item {i}. {layer.hint}".strip(), optional=i > layer.minNodes))
+                    for suffix, kind, chars, hint, optional in ITEM_SLOTS[layer.kind]:
+                        specs.append(SlotSpec(name=f"{layer.slot}{i}{suffix}", kind=kind, maxChars=chars,
+                                              hint=hint.format(i=i), optional=optional or i > layer.minNodes))
+                for suffix, kind, chars, hint, optional, options in LAYER_SLOTS[layer.kind]:
+                    nodes = [str(i) for i in range(1, layer.maxNodes + 1)]
+                    opts = nodes if options == "nodes" else ["auto", *nodes] if options == "auto+nodes" else options
+                    specs.append(SlotSpec(name=f"{layer.slot}{suffix}", kind=kind, maxChars=chars, hint=hint,
+                                          optional=optional, options=opts))
                 continue
             if layer.choices:
                 specs.append(

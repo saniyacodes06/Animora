@@ -15,7 +15,7 @@ from app.models.script_version import ScriptVersion
 from app.models.video_job import VideoJob
 from app.schemas.script import GeneratedScript
 from app.schemas.scene import ScenePlan
-from app.services import storage
+from app.services import segments, storage, subtitles
 from app.services import narration
 from app.services import generation_log
 from app.services.render import render_plan, render_template_script
@@ -81,6 +81,7 @@ def run_video_job(job_id: uuid.UUID) -> None:
             if content.get("voicedBy") != spoken_by:
                 content.pop("voiceRate", None)
             content["voice"] = project.voice
+            content["soundEffects"] = project.sound_effects
             content = narration.narrate_template_script(content, project.language, audio_dir, target)
             spoken_by = f"{content['voiceEngine']}:{project.voice}"  # Chirp, if Gemini failed and it stood in
             if script.content.get("voiceRate") != content["voiceRate"] or script.content.get("voicedBy") != spoken_by:
@@ -91,6 +92,8 @@ def run_video_job(job_id: uuid.UUID) -> None:
             generation_log.save(run_dir, "scenes.json", content)  # with audio paths, word timings and final durations
             step = time.monotonic()
             path = render_template_script(content, output_dir, "video", audio_dir)
+            timing = segments.plan(content, audio_dir)
+            job.captions = subtitles.cues(content, [f / timing.fps for f in timing.scene_starts])
             logger.info("Video job %s: render took %.1fs; file is %.1fs (planned %.1fs, target %ss)", job_id,
                         time.monotonic() - step, narration.audio_seconds(path), narration.video_seconds(content),
                         project.duration_seconds)

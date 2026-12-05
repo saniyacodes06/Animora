@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { languageCode, useAnimoraApi } from "@/lib/animora-api";
 import { ErrorNote, FieldLabel, Spinner } from "./ui";
 
@@ -15,6 +15,15 @@ const VOICES = [
   { id: "Kore", label: "Kore", note: "Confident, female" },
 ];
 
+// Voices offered per language (display label). "" is that language's classic voice; for Hinglish the classic
+// voice is Kore, so it isn't listed twice. Edit here to change who appears; anything missing falls back to all.
+const BY_LANGUAGE: Record<string, string[]> = {
+  English: ["", "Achird", "Sulafat", "Puck", "Aoede", "Charon", "Kore"],
+  Hindi: ["", "Charon", "Kore"],
+  Hinglish: ["Kore", "Puck"],
+  Marathi: ["", "Achird", "Sulafat"],
+};
+
 /** New video page: pick the narrator. ▶ plays a short line in the chosen language. */
 export function VoicePicker({ value, language, onChange }: {
   value: string;
@@ -24,6 +33,12 @@ export function VoicePicker({ value, language, onChange }: {
   const api = useAnimoraApi();
   const [playing, setPlaying] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const ids = BY_LANGUAGE[language];
+  const voices = ids ? VOICES.filter((v) => ids.includes(v.id)) : VOICES;
+  // Switching language drops a voice that language doesn't offer.
+  useEffect(() => {
+    if (!voices.some((v) => v.id === value)) onChange(voices[0].id);
+  }, [language]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function play(voice: string) {
     setPlaying(voice);
@@ -42,9 +57,9 @@ export function VoicePicker({ value, language, onChange }: {
 
   return (
     <div className="flex flex-col gap-2">
-      <FieldLabel>Voice</FieldLabel>
+      <FieldLabel>Voice · {language}</FieldLabel>
       <div role="radiogroup" aria-label="Voice" className="grid grid-cols-2 gap-2">
-        {VOICES.map((v) => {
+        {voices.map((v) => {
           const on = v.id === value;
           return (
             <div key={v.id || "classic"}

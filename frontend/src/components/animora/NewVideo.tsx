@@ -15,6 +15,7 @@ const LANGUAGES = ["English", "Hindi", "Hinglish", "Marathi"] as const;
 const LENGTHS = ["60 seconds", "90 seconds", "3 minutes"] as const;
 const AUDIENCES = ["Everyone", "Students", "Professionals"] as const;
 const LEVELS = ["Beginner", "Intermediate", "Expert"] as const;
+const WEB = ["Auto", "Always", "Off"] as const;
 
 const STEPS = [
   { n: "01", title: "Write", body: "Gemini drafts a narrated script tuned to your audience and length." },
@@ -39,6 +40,9 @@ export function NewVideo() {
   const [level, setLevel] = useState<string>("Beginner");
   const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE);
   const [voice, setVoice] = useState("");
+  const [soundEffects, setSoundEffects] = useState(true);
+  const [webResearch, setWebResearch] = useState<string>("Auto");
+  const [useLibrary, setUseLibrary] = useState(false);
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -63,7 +67,7 @@ export function NewVideo() {
       const project = await api.createProject({
         title: idea.trim() ? titleFrom(idea) : "Untitled video",
         topic: "",
-        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice, soundEffects, webResearch, useLibrary },
       });
       router.push(`/videos/${project.id}`);
     } catch (err) {
@@ -85,7 +89,7 @@ export function NewVideo() {
         title: "Untitled video",
         topic: idea.trim(),
         sourceMode: "document",
-        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice, soundEffects, webResearch, useLibrary },
       });
       projectId = String(project.id);
       if (docKind === "pdf") await api.attachPdf(projectId, file!);
@@ -112,7 +116,7 @@ export function NewVideo() {
       const project = await api.createProject({
         title: titleFrom(idea),
         topic: idea.trim(),
-        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice, soundEffects, webResearch, useLibrary },
       });
       router.push(`/videos/${project.id}?generate=1`);
     } catch (err) {
@@ -156,7 +160,7 @@ export function NewVideo() {
               url={url} onUrl={(u) => { setUrl(u); setError(null); }}
               focus={idea} onFocus={(f) => setIdea(f.slice(0, MAX))} error={error} />
           ) : source === "script" ? (
-            <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId, voice }} onLanguage={setLanguage} />
+            <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId, voice, soundEffects, webResearch, useLibrary }} onLanguage={setLanguage} />
           ) : (
           <>
           <label htmlFor="idea" className="text-sm text-muted-strong">
@@ -210,7 +214,23 @@ export function NewVideo() {
             <SelectField label="Audience" options={AUDIENCES} value={audience} onChange={(e) => setAudience(e.target.value)} />
             <SelectField label="Level" options={LEVELS} value={level} onChange={(e) => setLevel(e.target.value)} />
           </div>
+          <div className="flex flex-col gap-1.5">
+            <SelectField label="Web research" options={WEB} value={webResearch} onChange={(e) => setWebResearch(e.target.value)} />
+            <span className="text-xs text-muted">
+              Auto searches the web for recent or news topics, so numbers and dates are current and cited.
+            </span>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <input type="checkbox" checked={useLibrary} onChange={(e) => setUseLibrary(e.target.checked)}
+              className="size-4 accent-[var(--color-brand)]" />
+            Use my library <span className="text-muted">(facts from <a href="/library" className="text-brand underline">your documents</a>, cited)</span>
+          </label>
           <VoicePicker value={voice} language={language} onChange={setVoice} />
+          <label className="flex cursor-pointer items-center gap-2.5 text-sm text-ink">
+            <input type="checkbox" checked={soundEffects} onChange={(e) => setSoundEffects(e.target.checked)}
+              className="size-4 accent-[var(--color-brand)]" />
+            Sound effects <span className="text-muted">(whoosh on scene changes, a chime at the end)</span>
+          </label>
           <FieldLabel>Template</FieldLabel>
           <div role="radiogroup" aria-label="Template" className="grid gap-2.5 sm:grid-cols-2">
             {templates === null && <Spinner />}

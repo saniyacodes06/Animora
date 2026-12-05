@@ -157,6 +157,10 @@
     "compare",
     "flow",
     "fact",
+    "chart",
+    "timeline",
+    "diagram",
+    "map",
     "recap"
   ],
   "rules": {

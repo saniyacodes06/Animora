@@ -35,8 +35,9 @@ def valid_reply(template_id="template1"):
         for s in t.slots(name):
             if s.kind == "choice":
                 slots[s.name] = s.options[0]
-            elif not s.optional:
-                slots[s.name] = "x"
+            elif not s.optional:  # data visuals need real-looking data: numbers, years, places, arrows
+                slots[s.name] = ("12" if s.name.endswith("Value") else "2020" if s.name.endswith("Date")
+                                 else "1>2, 2>3" if s.name.endswith("Edges") else "Mumbai" if s.name.startswith("place") else "x")
         scenes.append({"type": name, "duration": t.scenes[name].duration.min, "narration": "Words.", "slots": slots})
     return {"title": "Vaccines", "scenes": scenes}
 

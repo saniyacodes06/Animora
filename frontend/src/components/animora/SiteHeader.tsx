@@ -14,6 +14,7 @@ export function SiteHeader() {
   const pathname = usePathname();
   const onVideos = pathname === "/videos";
   const onAniAi = pathname?.startsWith("/ani-ai");
+  const onLibrary = pathname === "/library";
 
   return (
     <header className="border-b border-line bg-header">
@@ -60,6 +61,15 @@ export function SiteHeader() {
               }`}
             >
               My videos
+            </Link>
+            <Link
+              href="/library"
+              aria-current={onLibrary ? "page" : undefined}
+              className={`text-sm no-underline transition-colors hover:text-brand max-sm:hidden ${
+                onLibrary ? "font-semibold text-brand" : "font-medium text-muted-strong"
+              }`}
+            >
+              Library
             </Link>
             <Link
               href="/ani-ai"

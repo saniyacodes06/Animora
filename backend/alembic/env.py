@@ -26,6 +26,7 @@ import app.models.chat_message  # noqa: F401  (registers the chat_messages table
 import app.models.script_job  # noqa: F401  (registers the script_jobs table)
 import app.models.usage_event  # noqa: F401  (registers the usage_events table)
 import app.models.cache_entry  # noqa: F401  (registers the cache_entries table)
+import app.models.library  # noqa: F401  (registers the library tables)
 
 # Import model modules here so their tables register on Base.metadata.
 target_metadata = Base.metadata

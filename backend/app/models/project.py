@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -34,6 +34,9 @@ class Project(Base):
     # The user's pronunciation list: [{"term": "RAG", "spoken": "rag"}], at most 50. Beats the lexicon and the AI.
     # Narrator voice name ("" = the language's classic voice); see app/services/narration.py VOICE_CHOICES.
     voice: Mapped[str] = mapped_column(String(16), default="", server_default="")
+    web_research: Mapped[str] = mapped_column(String(8), default="auto", server_default="auto")  # auto | on | off
+    use_library: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")  # research reads the user's library
+    sound_effects: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")  # whoosh, pop, ding
     pronunciations: Mapped[list[dict[str, str]]] = mapped_column(JSONB, default=list, server_default="[]")
     # The script version the Studio shows and renders. Undo and redo move it; a new version moves it forward.
     current_script_version_id: Mapped[uuid.UUID | None] = mapped_column(

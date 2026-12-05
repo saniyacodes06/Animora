@@ -114,6 +114,22 @@
       "delay": 0.2
     },
     {
+      "kind": "text",
+      "slot": "source",
+      "style": "small",
+      "maxChars": 50,
+      "optional": true,
+      "enter": "fade",
+      "delay": 0.4,
+      "hint": "Where the figure comes from",
+      "box": [
+        100,
+        1335,
+        560,
+        50
+      ]
+    },
+    {
       "kind": "caption",
       "style": "caption",
       "box": [

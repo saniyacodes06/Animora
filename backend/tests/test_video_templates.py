@@ -30,7 +30,7 @@ def sample():
 
 def test_template1_loads(t1):
     assert t1.id == "template1"
-    assert list(t1.scenes) == ["cover", "point", "stat", "outro"]
+    assert list(t1.scenes) == ["cover", "point", "stat", "chart", "timeline", "map", "outro"]
     names = [s.name for s in t1.slots("cover")]
     assert names == ["headline", "visual", "caption", "captionHighlight"]
 
@@ -49,7 +49,7 @@ def test_sample_content_is_valid(t1, sample):
 def test_schema_and_prompt_cover_every_slot(t1):
     schema = build_response_schema(t1)
     props = schema["properties"]["scenes"]["items"]["properties"]
-    assert props["type"]["enum"] == ["cover", "point", "stat", "outro"]
+    assert props["type"]["enum"] == ["cover", "point", "stat", "chart", "timeline", "map", "outro"]
     for slot in ("headline", "visual", "caption", "captionHighlight", "tag", "body", "number", "label", "source"):
         assert slot in props["slots"]["properties"]
     prompt = build_prompt(t1, "black holes")

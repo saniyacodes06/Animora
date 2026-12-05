@@ -11,7 +11,7 @@ from app.models.user import User
 from app.schemas.video import VideoJobRead
 from app.services import projects as project_service
 from app.services import scripts as script_service
-from app.services import limits, storage
+from app.services import limits, storage, subtitles
 from app.services import videos as video_service
 
 router = APIRouter(prefix="/projects/{project_id}/videos", tags=["videos"])
@@ -85,3 +85,22 @@ def download_video(
     if url:
         return RedirectResponse(url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
     return Response(content=storage.read_video(job.output_path), media_type="video/mp4", headers=headers)
+
+
+@router.get("/{job_id}/subtitles.{fmt}")
+def download_subtitles(
+    project_id: uuid.UUID,
+    job_id: uuid.UUID,
+    fmt: str,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """The video's captions as an .srt or .vtt file, for uploading next to the MP4 (YouTube, LinkedIn)."""
+    if fmt not in ("srt", "vtt"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Use .srt or .vtt")
+    job = _owned_job(db, user, project_id, job_id)
+    if job.status != "done" or not job.captions:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Subtitles are made with the video; render it again.")
+    body = subtitles.srt(job.captions) if fmt == "srt" else subtitles.vtt(job.captions)
+    return Response(content=body, media_type="text/vtt" if fmt == "vtt" else "application/x-subrip",
+                    headers={"Content-Disposition": f'attachment; filename="{job.id}.{fmt}"'})

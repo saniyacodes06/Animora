@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.chat import router as chat_router
 from app.api.v1.health import router as health_router
+from app.api.v1.library import router as library_router
 from app.api.v1.me import router as me_router
 from app.api.v1.projects import router as projects_router
 from app.api.v1.scripts import router as scripts_router
@@ -91,4 +92,5 @@ app.include_router(projects_router, prefix="/api/v1")
 app.include_router(scripts_router, prefix="/api/v1")
 app.include_router(chat_router, prefix="/api/v1")
 app.include_router(videos_router, prefix="/api/v1")
+app.include_router(library_router, prefix="/api/v1")
 app.include_router(templates_router, prefix="/api/v1")

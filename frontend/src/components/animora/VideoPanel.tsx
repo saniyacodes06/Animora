@@ -70,11 +70,20 @@ export function VideoPanel({ projectId, onDone }: { projectId: string; onDone?: 
       {job?.status === "done" && !videoUrl && !error && <Spinner />}
       {videoUrl && (
         <>
-          <video src={videoUrl} controls className="w-full rounded-2xl bg-ink" />
-          <a href={videoUrl} download="animora-video.mp4"
-            className="flex h-11 w-fit items-center rounded-full border-[1.5px] border-brand px-5 text-sm font-semibold text-brand no-underline hover:bg-blush">
-            Download MP4
-          </a>
+          <video src={videoUrl} controls className="aspect-video w-full max-w-2xl rounded-2xl bg-ink object-contain" />
+          <div className="flex flex-wrap gap-2.5">
+            <a href={videoUrl} download="animora-video.mp4"
+              className="flex h-11 w-fit items-center rounded-full border-[1.5px] border-brand px-5 text-sm font-semibold text-brand no-underline hover:bg-blush">
+              Download MP4
+            </a>
+            {(["srt", "vtt"] as const).map((fmt) => (
+              <button key={fmt} type="button" title="Subtitles to upload with the video (YouTube, LinkedIn)"
+                onClick={() => api.downloadSubtitles(projectId, job!.id, fmt).catch((e) => setError(e instanceof Error ? e.message : "Couldn't download the subtitles."))}
+                className="flex h-11 cursor-pointer items-center rounded-full border border-line-strong px-4 text-sm font-semibold text-brand-dark hover:border-brand">
+                Subtitles .{fmt}
+              </button>
+            ))}
+          </div>
         </>
       )}
       {!job && !error && <p className="m-0 text-sm text-muted">Turns the latest script into an MP4.</p>}

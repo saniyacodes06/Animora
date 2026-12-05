@@ -10,6 +10,7 @@ import json
 import logging
 import re
 import subprocess
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
@@ -64,6 +65,19 @@ def voice_name(voice: str | None, language: str) -> str:
 
 def chirp_voice(name: str, language: str) -> str:
     return f"{LANGUAGE_CODES[language]}-Chirp3-HD-{name}"
+
+
+def _write_atomic(path: Path, data: bytes) -> None:
+    """Scenes are voiced in parallel and two can share a text (and a cache file): write to a temporary name and
+    rename, so a reader never sees a half-written clip."""
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.part")
+    tmp.write_bytes(data)
+    try:
+        tmp.replace(path)
+    except PermissionError:  # Windows: another thread has the same clip open; it holds the same bytes
+        tmp.unlink(missing_ok=True)
+        if not path.is_file():
+            raise
 
 
 def _cache_dir() -> Path:
@@ -244,11 +258,11 @@ def synthesize(text: str, language: str, rate: float = 1.0, voice: str | None = 
         if base.exists():
             base.touch()
         else:
-            base.write_bytes(_gemini_wav(text, name))
+            _write_atomic(base, _gemini_wav(text, name))
         audio = _to_mp3(base.read_bytes(), rate)
     else:
         audio = _synthesize_remote(text, language, rate, name)
-    cached.write_bytes(audio)
+    _write_atomic(cached, audio)
     return audio
 
 
@@ -310,8 +324,11 @@ def _voice_scenes(content: dict, planned: list[float], texts: list[str], spoken:
 
     def run(engine: str) -> list[bytes | None]:
         # All scenes at once: one Text-to-Speech call takes a few seconds, so doing them in turn adds up.
+        # Each distinct line once: two scenes with the same words would race on one cache file (and pay twice).
+        unique = list(dict.fromkeys(t for t in spoken if t))
         with ThreadPoolExecutor(max_workers=GEMINI_TTS_WORKERS if engine == "gemini" else TTS_WORKERS) as pool:
-            return list(pool.map(lambda t: synthesize(t, language, rate, voice, engine) if t else None, spoken))
+            audio = dict(zip(unique, pool.map(lambda t: synthesize(t, language, rate, voice, engine), unique)))
+        return [audio[t] if t else None for t in spoken]
 
     try:
         clips = run(engine)
@@ -331,6 +348,7 @@ def _voice_scenes(content: dict, planned: list[float], texts: list[str], spoken:
         lengths.append(seconds)
         scene["audio"] = f"audio/{path.name}"
         scene["wordStarts"] = word_starts(text, seconds)
+        scene["speechSeconds"] = round(seconds, 3)  # subtitles end and the closing ding start here
         scene["duration"] = max(planned[i], seconds + PAD_SECONDS)
     return lengths
 

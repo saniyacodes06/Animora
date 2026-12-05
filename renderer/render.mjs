@@ -89,6 +89,9 @@ for (const scene of script.scenes) {
   if (existsSync(file)) scene.audio = `data:audio/mpeg;base64,${readFileSync(file).toString("base64")}`;
   else delete scene.audio;
 }
+// GPU drawing ("angle") renders about 2x faster than Chrome's software default on Windows (measured 23 s -> 11 s
+// for 10 s of video). Servers without a GPU keep Remotion's default; RENDER_GL overrides either way.
+const FAST = { chromiumOptions: { gl: process.env.RENDER_GL || (process.platform === "win32" ? "angle" : null) } };
 const inputProps = { script, template: loadTemplate(script.templateId) };
 
 const serveUrl = await ensureBundle();
@@ -96,7 +99,7 @@ const composition = await selectComposition({ serveUrl, id: "Video", inputProps 
 
 if (segmentMode) {
   const jobs = JSON.parse(readFileSync(outputPath, "utf8"));
-  const browser = await openBrowser("chrome"); // one browser for every segment
+  const browser = await openBrowser("chrome", { chromiumOptions: FAST.chromiumOptions }); // one browser for every segment
   try {
     for (const job of jobs) {
       await renderMedia({
@@ -109,6 +112,7 @@ if (segmentMode) {
         inputProps,
         overwrite: true,
         puppeteerInstance: browser,
+        ...FAST,
         logLevel: "error",
       });
       console.log(job.out);
@@ -126,6 +130,7 @@ await renderMedia({
   outputLocation: outputPath,
   inputProps,
   overwrite: true,
+  ...FAST,
   logLevel: "error",
 });
 console.log(outputPath);

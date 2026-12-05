@@ -185,6 +185,33 @@ Branch: feat/production-readiness. One entry per concept: what it is, where it l
    the proxy or server answers without a message (502, 429...), the user reads a plain sentence, not "HTTP 502".
 
 
+34. Grounded web research with verified quotes (v2)
+   Where: backend/app/services/web_research.py, chain.research()
+   Why: recent and news topics search the web once (OpenRouter web search, cached 1-7 days, inside the AI
+   budget). Every web fact must quote its page word for word with its number in the quote, or it is dropped:
+   the model can cite, but code checks the citation. News numbers need a second independent site.
+
+35. Race-free shared cache files
+   Where: backend/app/services/narration.py (_write_atomic, voice each distinct line once)
+   Why: parallel workers writing one cache file let a reader see half a clip. Write to a temp name and rename,
+   and never voice the same text twice at once.
+
+36. Deterministic data visuals (charts, timelines, diagrams, maps)
+   Where: frontend/src/features/video-templates/Visuals.tsx, backend/app/video_templates/visuals.py
+   Why: every frame is a pure function of time, so renders are repeatable. The backend validates the data
+   first (numbers parse, dates have years, arrows join real nodes, places exist in the gazetteer).
+
+37. Map data that follows India's official boundaries
+   Where: backend/scripts/build_geo.py (Natural Earth India point-of-view file), backend/app/assets/gazetteer.json
+   Why: a default world map draws disputed borders, which is a legal and trust problem in India. Places are
+   looked up, never guessed.
+
+38. Hybrid retrieval for the knowledge base
+   Where: backend/app/services/library.py, /api/v1/library, Library page
+   Why: full-text search catches exact names and numbers, embeddings catch the same meaning in other words;
+   reciprocal rank fusion merges both. Embeddings live in REAL[] with cosine in Python, fine for a few
+   thousand chunks a user; move to pgvector with an HNSW index past ~20k.
+
 TESTING
    Test database (Docker; once per machine, then "docker start animora-test-pg"):
      docker run -d --name animora-test-pg -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=animora_test -p 5432:5432 postgres:17-alpine

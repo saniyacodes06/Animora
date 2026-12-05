@@ -5,6 +5,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { Layer, SceneContent, TemplateData, TextStyle } from "./types";
+import { Visual } from "./Visuals";
 
 type Props = {
   template: TemplateData;
@@ -132,6 +133,14 @@ function LayerView({
       <div style={{ ...box, overflow: "hidden" }}>
         <FlowView layer={layer} slots={slots} style={styles[layer.style ?? ""] ?? {}}
           highlightStyle={styles.highlight} assetUrl={assetUrl} elapsed={elapsed} />
+      </div>
+    );
+  } else if (layer.kind === "chart" || layer.kind === "timeline" || layer.kind === "diagram" || layer.kind === "map") {
+    // Data visuals animate themselves from `elapsed`.
+    return (
+      <div style={{ ...box }}>
+        <Visual layer={layer} slots={slots} style={styles[layer.style ?? ""] ?? {}} accent={styles.highlight?.background ?? "#F5C518"}
+          assetUrl={assetUrl} elapsed={elapsed} />
       </div>
     );
   } else if (layer.kind === "rect") {
@@ -274,7 +283,7 @@ function Caption({
 }
 
 /** Text that shrinks from style.size down to style.minSize until it fits its box. */
-function FitText({
+export function FitText({
   text,
   highlight,
   style,
@@ -400,7 +409,7 @@ const KEYFRAMES = `
 `;
 
 /** Latin glyphs come from the style's font; Devanagari falls through to the bundled Noto face. */
-function fontStack(font: string | undefined): string | undefined {
+export function fontStack(font: string | undefined): string | undefined {
   return font ? `"${font}", "Animora Devanagari", system-ui, sans-serif` : undefined;
 }
 
@@ -411,8 +420,8 @@ const MAX_PITCH = 270; // centre to centre
 const LABEL_X = 330; // labels sit to the right of the circles
 const ARROW_SECONDS = 0.6;
 const POP_AT = 0.45;
-const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
-const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
+export const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+export const clamp01 = (t: number) => Math.min(1, Math.max(0, t));
 
 /**
  * A column of icon nodes joined by arrows, with one node lit (slot <slot>Active). Each step draws the arrow
@@ -496,9 +505,9 @@ function FlowView({ layer, slots, style, highlightStyle, assetUrl, elapsed }: {
 }
 
 const ENTER_SECONDS = 0.6;
-const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
+export const easeOutCubic = (t: number) => 1 - Math.pow(1 - t, 3);
 // Overshoots a little, then settles: the "pop" feel without a physics spring.
-const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
+export const easeOutBack = (t: number) => 1 + 2.2 * Math.pow(t - 1, 3) + 1.2 * Math.pow(t - 1, 2);
 
 /**
  * Enter animation and idle drift at time t (seconds since the layer's delay), as a pure function of time,

@@ -13,6 +13,7 @@ import re
 from typing import Any
 
 from .icons import ICON_DIR, icon_names, pick_icon
+from . import visuals
 from .models import Template
 
 # Words a cut headline must not end on ("...without checking real" reads as broken).
@@ -51,7 +52,7 @@ def _trim(text: str, limit: int) -> str:
 def _vary_choices(template: Template, scenes: list[dict], warnings: list[str]) -> None:
     """A choice slot (the character's pose) never shows the same option three scenes in a row: the third
     gets the first option of its scene that differs from the previous one."""
-    for name in {s.name for t in template.scenes for s in template.slots(t) if s.kind == "choice" and not s.name.endswith("Active")}:  # not a flow's lit node
+    for name in {layer.slot for t in template.scenes.values() for layer in t.layers if layer.choices}:  # poses, not chart kinds
         run_value, run = None, 0
         for i, sc in enumerate(scenes):
             value = sc["slots"].get(name)
@@ -150,6 +151,10 @@ def validate_script(template: Template, data: dict[str, Any], strict: bool = Fal
                     if fix(f"Scene {i + 1} {spec.name}: at most half the words of {spec.highlightOf}",
                            f"scene {i + 1}: '{spec.name}' covers more than half of '{spec.highlightOf}', dropped"):
                         del slots[spec.name]
+
+        for layer in scene_def.layers:
+            if layer.kind in visuals.VISUALS:
+                visuals.check(layer, slots, f"Scene {i + 1}", fix, errors)
 
         extra = set(given) - set(specs)
         if extra:

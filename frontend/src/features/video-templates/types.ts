@@ -20,7 +20,7 @@ export type TextStyle = {
 export type Enter = "none" | "fade" | "slide-up" | "zoom-in" | "pop";
 
 export type Layer = {
-  kind: "image" | "text" | "rect" | "caption" | "flow";
+  kind: "image" | "text" | "rect" | "caption" | "flow" | "chart" | "timeline" | "diagram" | "map";
   box: Box;
   src?: string | null;
   text?: string | null;
@@ -35,7 +35,7 @@ export type Layer = {
   choices?: Record<string, string> | null;
   /** Caption layer: how many narration words are on screen at once. */
   maxWords?: number;
-  /** Flow layer: node count range. Slots are <slot>1..N, <slot>NIcon and <slot>Active. */
+  /** Flow and data-visual layers: item count range. Slots are <slot>1..N plus per-item extras (Icon, Value, Date, At). */
   minNodes?: number;
   maxNodes?: number;
   style?: string | null;

@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # Allowed values. Kept in one place so the API, validation and frontend options match.
 Audience = Literal["general", "students", "professionals"]
 ExplanationLevel = Literal["beginner", "intermediate", "advanced"]
+WebResearch = Literal["auto", "on", "off"]  # search the live web before research
 Language = Literal["en", "hi", "mr", "hinglish"]  # English, Hindi, Marathi, Hinglish (Roman letters)
 AspectRatio = Literal["16:9"]
 VisualStyle = Literal["clean"]
@@ -39,6 +40,9 @@ class ProjectSettings(BaseModel):
     aspect_ratio: AspectRatio = "16:9"
     visual_style: VisualStyle = "clean"
     voice: Voice = ""
+    sound_effects: bool = True
+    web_research: WebResearch = "auto"
+    use_library: bool = False
 
 
 class ProjectCreate(ProjectSettings):
@@ -65,6 +69,9 @@ class ProjectUpdate(BaseModel):
     aspect_ratio: AspectRatio | None = None
     visual_style: VisualStyle | None = None
     voice: Voice | None = None
+    sound_effects: bool | None = None
+    web_research: WebResearch | None = None
+    use_library: bool | None = None
     template_id: str | None = Field(default=None, max_length=64)
     status: ProjectStatus | None = None
     source_mode: SourceMode | None = None

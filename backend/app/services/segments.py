@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.config import get_settings
+from app.services import sfx
 from app.services.narration import PAD_SECONDS, TRANSITION_SECONDS
 from app.video_templates import registry
 
@@ -51,6 +52,7 @@ class Plan:
     scene_starts: list[int]
     total_frames: int
     segments: list[Segment]
+    cuts: frozenset[int] = frozenset()  # scenes that open with a transition (not a flow continuation)
 
 
 def _js_round(x: float) -> int:
@@ -124,7 +126,8 @@ def plan(content: dict, audio_dir: Path | None = None, version: str | None = Non
         for i in members:
             scene_starts.append(offset)
             offset += frames[i]
-    return Plan(fps, frames, scene_starts, unit_starts[-1] + unit_frames[-1], segments)
+    return Plan(fps, frames, scene_starts, unit_starts[-1] + unit_frames[-1], segments,
+                frozenset(u[0] for u in units[1:]))
 
 
 def cache_dir() -> Path:
@@ -140,7 +143,8 @@ def render_ranges(script_path: Path, jobs: list[dict]) -> None:
         return
     jobs_path = script_path.with_name("segment-jobs.json")
     jobs_path.write_text(json.dumps(jobs), encoding="utf-8")
-    result = subprocess.run(["node", "render.mjs", "--segments", str(script_path), str(jobs_path)],
+    # Absolute paths: node runs in renderer/, and MEDIA_DIR may be relative ("media").
+    result = subprocess.run(["node", "render.mjs", "--segments", str(script_path.resolve()), str(jobs_path.resolve())],
                             cwd=REPO / "renderer", capture_output=True, text=True, timeout=TIMEOUT_SECONDS)
     jobs_path.unlink(missing_ok=True)
     if result.returncode != 0:
@@ -178,6 +182,14 @@ def build_audio(content: dict, p: Plan, audio_dir: Path | None, out: Path) -> No
         ms = round(p.scene_starts[i] / p.fps * 1000)
         parts.append(f"[{n}:a]aresample=48000,adelay={ms}:all=1[v{n}]")
         labels.append(f"[v{n}]")
+    # Sound effects before the music: input numbers are counted as 2 arguments each, and the looped music takes 4.
+    for sound, at in sfx.placements(content, [s / p.fps for s in p.scene_starts], set(p.cuts)):
+        if at >= total:
+            continue
+        n = len(inputs) // 2
+        inputs += ["-i", str(sfx.path(sound))]
+        parts.append(f"[{n}:a]aresample=48000,volume={sfx.VOLUME},adelay={round(at * 1000)}:all=1[x{n}]")
+        labels.append(f"[x{n}]")
     music = Path(template.root) / template.manifest.music if template.manifest.music else None
     if music and music.is_file():
         n = len(inputs) // 2
