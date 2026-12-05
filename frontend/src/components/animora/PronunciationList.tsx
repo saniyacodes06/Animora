@@ -80,10 +80,10 @@ export function PronunciationList({ projectId, text }: { projectId: string; text
       <FieldLabel>Pronunciations (how the voice says each term; captions keep the spelling)</FieldLabel>
       {rows.length === 0 && <span className="text-sm text-muted">No acronyms or special terms found. Add one below.</span>}
       {rows.map((r, i) => (
-        <div key={i} className="grid grid-cols-[1fr_1.4fr_auto_auto_auto] items-center gap-2">
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_auto_auto] items-center gap-2 max-sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto_auto]">
           <input aria-label="Term" value={r.term} maxLength={40} onChange={(e) => update(i, { term: e.target.value })} className={input} />
           <input aria-label={`How to say ${r.term}`} value={r.spoken} maxLength={80} onChange={(e) => update(i, { spoken: e.target.value })} className={input} />
-          <span className="w-24 text-xs text-muted">{SOURCE_LABEL[r.source]}</span>
+          <span className="w-24 text-xs text-muted max-sm:hidden">{SOURCE_LABEL[r.source]}</span>
           <button type="button" aria-label={`Play ${r.term}`} onClick={() => play(i)} disabled={busy !== null || !r.spoken.trim()}
             className="size-10 cursor-pointer rounded-full border-[1.5px] border-brand text-brand hover:bg-blush disabled:opacity-50">
             {busy === i ? "…" : "▶"}

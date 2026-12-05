@@ -70,7 +70,7 @@ export function PasteScript({
 
   /** The project is made on the first check and follows the settings afterwards. */
   async function ensureProject() {
-    const patch = { language, template_id: settings.templateId ?? "template2", title: titleOf(text), source_mode: mode };
+    const patch = { language, template_id: settings.templateId ?? "template2", title: titleOf(text), source_mode: mode, voice: settings.voice ?? "" };
     if (projectId) {
       await api.updateProject(projectId, patch);
       return projectId;

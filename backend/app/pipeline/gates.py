@@ -13,7 +13,7 @@ DIGITS = re.compile(r"\d[\d,.]*")
 DEVANAGARI = re.compile(r"[ऀ-ॿ]")
 LETTER = re.compile(r"[^\W\d_]")
 STEP_TAG = re.compile(r"^\s*(?:step|स्टेप|चरण|पायरी)\s*(\d+)", re.IGNORECASE)
-STEP_WORDS = {"en": "Step", "hi": "स्टेप", "mr": "स्टेप"}
+STEP_WORDS = {"en": "Step", "hi": "स्टेप", "mr": "स्टेप", "hinglish": "Step"}
 RANGE = re.compile(r"\d\s*(?:-|–|—|to|से|ते)\s*\d|~|approx|about|around|estimat|अनुमान|लगभग|सुमारे", re.IGNORECASE)
 BOARD_SLOTS = ("board", "leftPoints", "rightPoints")  # multi-line fragment slots
 MAX_FRAGMENT_WORDS = 6
@@ -35,6 +35,7 @@ BANNED = {
     # ponytail: short lists of absolutes; add phrases from real output the critic flags
     "hi": [r"पूरी तरह", r"हमेशा", r"कभी नहीं", r"\b100\s?%", r"सौ प्रतिशत", r"गारंटी"],
     "mr": [r"पूर्णपणे", r"नेहमी", r"कधीच", r"\b100\s?%", r"शंभर टक्के", r"हमी"],
+    "hinglish": [r"\bpoori tarah\b", r"\bhamesha\b", r"\bkabhi nahi\b", r"\b100\s?%", r"\bguarantee", r"\bbilkul\b"],
 }
 
 
@@ -254,6 +255,8 @@ def script_issues(narration: list[dict], beats: list[dict], brief: dict, languag
             letters = LETTER.findall(plain)
             if letters and len(DEVANAGARI.findall(plain)) / len(letters) < 0.6:
                 issues.append((bid, "Write this narration in Devanagari script, as natural spoken speech."))
+        if language == "hinglish" and DEVANAGARI.search(plain):
+            issues.append((bid, "Write this narration in Roman letters only (Hinglish), no Devanagari."))
     return issues
 
 

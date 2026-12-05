@@ -25,12 +25,12 @@ export function SiteHeader() {
           <span className="flex size-[34px] items-center justify-center rounded-[10px] bg-brand font-extrabold tracking-tight text-lg text-on-brand">
             A
           </span>
-          <span className="text-[17px] font-bold tracking-[-0.01em]">
+          <span className="text-[17px] font-bold tracking-[-0.01em] max-sm:hidden">
             Animora
           </span>
         </Link>
 
-        <div className="flex items-center gap-3 sm:gap-5">
+        <div className="flex items-center gap-2 sm:gap-5">
           <Show when="signed-out">
             <SignInButton>
               <button
@@ -64,18 +64,19 @@ export function SiteHeader() {
             <Link
               href="/ani-ai"
               aria-current={onAniAi ? "page" : undefined}
-              className={`flex items-center gap-1.5 rounded-full border-[1.5px] px-4 py-2 text-sm no-underline transition-colors ${
+              className={`flex items-center gap-1.5 rounded-full border-[1.5px] px-3 py-2 text-sm no-underline transition-colors sm:px-4 ${
                 onAniAi ? "border-brand bg-blush-pale font-semibold text-brand" : "border-line-strong font-medium text-muted-strong hover:border-brand hover:text-brand"
               }`}
             >
-              <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-md bg-brand text-[9px] font-extrabold text-on-brand">AI</span>
+              <span aria-hidden="true" className="flex size-5 items-center justify-center rounded-md bg-brand text-[9px] font-extrabold text-on-brand max-sm:hidden">AI</span>
               Ani-AI
             </Link>
             <Link
               href="/new"
-              className="flex items-center rounded-full bg-brand px-[18px] py-2.5 text-sm font-semibold text-on-brand no-underline transition-colors hover:bg-brand-dark"
+              className="flex items-center rounded-full bg-brand px-3 py-2.5 text-sm font-semibold text-on-brand no-underline transition-colors hover:bg-brand-dark sm:px-[18px]"
             >
-              New video
+              <span className="max-sm:hidden">New video</span>
+              <span className="sm:hidden">+ New</span>
             </Link>
             <AccountButton />
           </Show>

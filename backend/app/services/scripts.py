@@ -15,7 +15,7 @@ logger = logging.getLogger(__name__)
 
 NARRATION_WORDS_PER_MINUTE = 130  # typical speaking pace for explainer narration
 
-LANGUAGE_NAMES = {"en": "English", "hi": "Hindi", "mr": "Marathi"}
+LANGUAGE_NAMES = {"en": "English", "hi": "Hindi", "mr": "Marathi", "hinglish": "Hinglish (Hindi and English mixed, in Roman letters)"}
 LEVEL_HINTS = {
     "beginner": "Use simple words and everyday examples. Assume no prior knowledge.",
     "intermediate": "Assume basic knowledge of the subject. Explain key terms briefly.",

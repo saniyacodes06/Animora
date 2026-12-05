@@ -36,6 +36,8 @@ LETTER = re.compile(r"[^\W\d_]")
 # Frequent words that tell Marathi from Hindi (both are Devanagari).
 MARATHI = set("आहे आहेत आणि नाही होते होता करा मध्ये म्हणजे तुम्ही आपण पण".split())
 HINDI = set("है हैं और नहीं था थे करें में यह आप लेकिन".split())
+# Frequent Hindi words as written in Roman letters: they tell Hinglish from English.
+HINGLISH = set("hai hain aur nahi nahin kya kaise kyun mein ko se ka ki ke yeh woh tum aap hum hota hoti karta karte bhi toh".split())
 
 
 class UserScriptError(ValueError):
@@ -60,10 +62,13 @@ def clean_text(text: str) -> str:
 
 
 def detect_language(text: str) -> str:
-    """en, hi or mr, from the share of Devanagari letters and a few frequent Marathi or Hindi words."""
+    """en, hi, mr or hinglish, from the share of Devanagari letters and a few frequent Marathi, Hindi or
+    Roman-Hindi words."""
     letters = LETTER.findall(text)
     if not letters or len(DEVANAGARI.findall(text)) / len(letters) < 0.5:
-        return "en"
+        latin = re.findall(r"[a-z]+", text.lower())
+        hindi = sum(w in HINGLISH for w in latin)
+        return "hinglish" if hindi >= 3 and hindi >= 0.08 * len(latin) else "en"
     words = re.findall(r"[ऀ-ॿ]+", text)
     return "mr" if sum(w in MARATHI for w in words) > sum(w in HINDI for w in words) else "hi"
 

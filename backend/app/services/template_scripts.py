@@ -30,6 +30,9 @@ LANGUAGE_HINTS = {
           "(AI, data, app) in Devanagari so the voice says them correctly. Write it directly in Hindi, never translate from English",
     "mr": "Marathi, as natural spoken Marathi in Devanagari script. Write common English tech words "
           "(AI, data, app) in Devanagari so the voice says them correctly. Write it directly in Marathi, never translate from English",
+    "hinglish": "Hinglish, the way young Indians talk: everyday Hindi mixed with English words, written only in Roman "
+                "(Latin) letters, never Devanagari. Spell Hindi words the common way (hai, nahi, kaise, mein). Keep tech "
+                "words in English (data, app, AI). Write it directly like this, never translate from English",
 }
 
 

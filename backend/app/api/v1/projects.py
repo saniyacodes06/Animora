@@ -12,7 +12,7 @@ from app.providers.llm.base import LLMError, LLMProvider
 from app.providers.llm.factory import get_llm_provider
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate, Voice
+from app.schemas.project import MAX_PRONUNCIATIONS, Language, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate, Voice
 from app.services import growth, limits, narration, pronunciation_list, sources
 from app.services import projects as project_service
 from app.services import scripts as script_service
@@ -142,23 +142,23 @@ def preview_pronunciation(
 
 class VoicePreviewRequest(BaseModel):
     voice: Voice
+    language: Language = "en"
 
 
-@router.post("/{project_id}/voice/preview")
+@router.post("/voice/preview")
 def preview_voice(
-    project_id: uuid.UUID,
     data: VoicePreviewRequest,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Response:
-    """A voice saying one fixed line in the project's language (cached, so each voice costs one call, once)."""
-    project = _get_owned_project(db, user, project_id)
+    """A voice saying one fixed line in a language, for the New video page (cached, so each voice and language
+    costs one call, once)."""
     limits.hit(db, user.id, "voice_preview")
-    text = narration.PREVIEW_TEXT[project.language]
+    text = narration.PREVIEW_TEXT[data.language]
     try:
-        audio = narration.synthesize(text, project.language, voice=data.voice)
+        audio = narration.synthesize(text, data.language, voice=data.voice)
     except narration.VoiceError:  # Gemini quota: the same voice name, from Chirp
-        audio = narration.synthesize(text, project.language, voice=data.voice, engine="chirp")
+        audio = narration.synthesize(text, data.language, voice=data.voice, engine="chirp")
     return Response(content=audio, media_type="audio/mpeg")
 
 
@@ -274,7 +274,7 @@ def _growth_call(db: Session, user: User, call):
 
 @router.post("/ideas", response_model=list[TopicIdea])
 def topic_ideas(
-    language: str = Query(default="en", pattern="^(en|hi|mr)$"),
+    language: str = Query(default="en", pattern="^(en|hi|mr|hinglish)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     provider: LLMProvider = Depends(get_llm_provider),

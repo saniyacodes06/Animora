@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 # Allowed values. Kept in one place so the API, validation and frontend options match.
 Audience = Literal["general", "students", "professionals"]
 ExplanationLevel = Literal["beginner", "intermediate", "advanced"]
-Language = Literal["en", "hi", "mr"]  # English, Hindi, Marathi
+Language = Literal["en", "hi", "mr", "hinglish"]  # English, Hindi, Marathi, Hinglish (Roman letters)
 AspectRatio = Literal["16:9"]
 VisualStyle = Literal["clean"]
 ProjectStatus = Literal["draft", "archived"]

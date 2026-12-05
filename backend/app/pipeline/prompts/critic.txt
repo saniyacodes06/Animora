@@ -17,6 +17,7 @@ Check in particular:
 - Stakes fit the viewer: for general viewers, a personal example, not business jargon.
 - The analogy appears where the main idea is introduced and the ending calls back to it.
 - Hindi or Marathi reads as native speech, not translation; acronyms on screen are in Latin letters.
+- Hinglish is natural mixed Hindi-English in Roman letters, as people talk, not pure English or pure Hindi.
 Do not rewrite anything. Return issues only.
 
 Brief: {brief_json}

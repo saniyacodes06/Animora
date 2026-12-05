@@ -22,6 +22,7 @@ VOICEOVER
 Language:
 - hi: natural spoken Hindi in Devanagari, as an educated speaker talks today. Common English words (data, model, app) are written in Devanagari (डेटा, मॉडल); acronyms stay Latin. No heavy Sanskritised words when an everyday word exists. Write directly in Hindi; never write English and translate it.
 - mr: the same, in natural spoken Marathi.
+- hinglish: everyday Hindi mixed with English, as young Indians talk, written only in Roman letters (never Devanagari). Spell Hindi words the common way (hai, nahi, kaise, mein); tech words stay English (data, model, app). Write it directly like this; never write English and translate it.
 - en: Indian English is fine. Avoid American idioms that do not travel.
 
 Cue markers:

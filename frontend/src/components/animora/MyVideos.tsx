@@ -104,7 +104,7 @@ export function MyVideos() {
       )}
 
       {shown.length > 0 && (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-5 xl:gap-6">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(280px,100%),1fr))] gap-5 xl:gap-6">
           {shown.map((v, i) => (
             <VideoCard key={v.id} video={v} red={i % 2 === 0} />
           ))}

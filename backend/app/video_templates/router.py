@@ -51,7 +51,7 @@ def get_spec_prompt(template_id: str, language: str = "en") -> dict:
     t = registry.get(template_id)
     if t is None:
         raise HTTPException(status_code=404, detail="Template not found")
-    return {"prompt": spec_prompt(t, language if language in ("en", "hi", "mr") else "en")}
+    return {"prompt": spec_prompt(t, language if language in ("en", "hi", "mr", "hinglish") else "en")}
 
 
 @router.get("/{template_id}/sample")

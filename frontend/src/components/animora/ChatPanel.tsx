@@ -130,7 +130,7 @@ export function ChatPanel({
   const empty = messages.length === 0 && !streamed && !busy;
 
   return (
-    <aside className={`flex w-full min-w-0 flex-col self-stretch overflow-hidden rounded-3xl border border-line bg-card ${full ? "h-[calc(100vh-9rem)]" : "max-h-[760px]"}`}>
+    <aside className={`flex w-full min-w-0 flex-col self-stretch overflow-hidden rounded-3xl border border-line bg-card ${full ? "h-[calc(100dvh-9rem)] max-lg:h-[80dvh]" : "max-h-[760px]"}`}>
       <header className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <Avatar size="md" />

@@ -125,3 +125,16 @@ def test_length_estimate_matches_the_narrated_length(tmp_path, monkeypatch):
 
 def test_stated_numbers():
     assert user_scripts.stated_numbers("90% of 2,000 pages since 2020, and 90% again.") == ["90%", "2,000", "2020"]
+
+
+def test_roman_hindi_is_detected_as_hinglish_and_plain_english_is_not():
+    hinglish = "Socho, tumhara phone ek second mein photo kaise bhejta hai? Data chhote packets mein toot jaata hai."
+    assert user_scripts.detect_language(hinglish) == "hinglish"
+    assert user_scripts.detect_language("The data is split into small packets and sent over the internet.") == "en"
+
+
+def test_hinglish_narration_must_stay_in_roman_letters():
+    from app.pipeline import gates
+    beats = [{"beat_id": "b1", "narration": "{{c1}} Data छोटे packets mein toot jaata hai."}]
+    issues = gates.script_issues(beats, [{"beat_id": "b1"}], {"facts": []}, "hinglish")
+    assert any("Roman letters" in text for _, text in issues)

@@ -26,8 +26,9 @@ VOICES = {
     "en": "en-IN-Chirp3-HD-Charon",
     "hi": "hi-IN-Chirp3-HD-Achernar",
     "mr": "mr-IN-Chirp3-HD-Schedar",
+    "hinglish": "hi-IN-Chirp3-HD-Kore",  # Roman Hinglish, spoken by the Hindi voices (picked by ear, 2026-12-05)
 }
-LANGUAGE_CODES = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN"}
+LANGUAGE_CODES = {"en": "en-IN", "hi": "hi-IN", "mr": "mr-IN", "hinglish": "hi-IN"}
 TTS_WORKERS = 8
 PAD_SECONDS = 0.5  # silence after each clip, so scenes don't end mid-word
 GEMINI_TTS_WORKERS = 3  # the free tier allows only a few requests a minute
@@ -47,6 +48,7 @@ assert VOICE_IDS == set(get_args(Voice)), "keep app/schemas/project.py Voice in 
 PREVIEW_TEXT = {
     "en": "Hi! In the next minute, I'll show you how this works, one simple step at a time.",
     "hi": "नमस्ते! अगले एक मिनट में, मैं आपको एक-एक आसान कदम में दिखाऊँगा कि यह कैसे काम करता है।",
+    "hinglish": "Hi! Agle ek minute mein, main aapko dikhaungi ki yeh kaise kaam karta hai, ek-ek simple step mein.",
     "mr": "नमस्कार! पुढच्या एका मिनिटात, मी तुम्हाला एक-एक सोप्या पायरीने दाखवतो की हे कसे काम करते.",
 }
 
@@ -278,7 +280,7 @@ LEXICON_DIR = Path(__file__).resolve().parents[1] / "pipeline" / "lexicon"
 
 
 def lexicon(language: str) -> dict[str, str]:
-    path = LEXICON_DIR / f"{language}.json"
+    path = LEXICON_DIR / f"{'en' if language == 'hinglish' else language}.json"  # Hinglish is in Roman letters
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 

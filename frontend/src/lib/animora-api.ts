@@ -15,10 +15,11 @@ export type VideoSettings = {
   level?: string;
   animationStyle?: string;
   templateId?: string;
+  voice?: string; // narrator voice name; "" = the language's classic voice
 };
 
 // The screens use display labels; the backend uses codes and integer seconds.
-const LANGUAGE_CODE: Record<string, string> = { English: "en", Hindi: "hi", Marathi: "mr" };
+const LANGUAGE_CODE: Record<string, string> = { English: "en", Hindi: "hi", Hinglish: "hinglish", Marathi: "mr" };
 const AUDIENCE_CODE: Record<string, string> = { Everyone: "general", Students: "students", Professionals: "professionals" };
 const LEVEL_CODE: Record<string, string> = { Beginner: "beginner", Intermediate: "intermediate", Expert: "advanced" };
 const LENGTH_SECONDS: Record<string, number> = { "60 seconds": 60, "90 seconds": 90, "3 minutes": 180 };
@@ -52,6 +53,7 @@ function toBackendProject(body: { title: string; topic: string; settings: VideoS
     duration_seconds: LENGTH_SECONDS[s.length ?? "90 seconds"] ?? 90,
     audience: AUDIENCE_CODE[s.audience ?? "Everyone"] ?? "general",
     explanation_level: LEVEL_CODE[s.level ?? "Beginner"] ?? "beginner",
+    voice: s.voice ?? "",
   };
 }
 
@@ -128,7 +130,7 @@ export type TextCheck = {
   errors: string[];
   title: string;
   scenes: { narration: string; hint: string | null }[];
-  detected_language: "en" | "hi" | "mr" | null;
+  detected_language: "en" | "hi" | "mr" | "hinglish" | null;
   estimated_seconds: number | null;
   numbers: string[];
 };
@@ -310,12 +312,12 @@ export function useAnimoraApi() {
         if (!res.ok) throw new ApiError(res.status, "Couldn't play the preview.");
         return URL.createObjectURL(await res.blob());
       },
-      /** One voice saying a fixed line in the project's language, as an object URL to play. */
-      previewVoice: async (id: string, voice: string) => {
-        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/voice/preview`, {
+      /** One voice saying a fixed line in a language (a code: en, hi, hinglish, mr), as an object URL to play. */
+      previewVoice: async (voice: string, language: string) => {
+        const res = await authFetch(`${API_BASE}/api/v1/projects/voice/preview`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ voice }),
+          body: JSON.stringify({ voice, language }),
         });
         if (!res.ok) throw new ApiError(res.status, "Couldn't play the voice.");
         return URL.createObjectURL(await res.blob());
@@ -476,8 +478,8 @@ export const formatTime = (sec: number) => `${Math.floor(sec / 60)}:${String(Mat
 /** Expected scene count for a length setting, used for placeholders while generating. */
 export const expectedScenes = (length?: string) => (length?.startsWith("60") ? 4 : length?.startsWith("3") ? 10 : 6);
 
-export const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi", mr: "Marathi" };
+export const LANGUAGE_LABEL: Record<string, string> = { en: "English", hi: "Hindi", hinglish: "Hinglish", mr: "Marathi" };
 export const languageCode = (labelText: string) => LANGUAGE_CODE[labelText] ?? "en";
 
 export const settingsLine = (s: VideoSettings | null | undefined, templateName?: string) =>
-  [s?.length, s?.language, s?.audience, s?.level, templateName].filter(Boolean).join(" · ");
+  [s?.length, s?.language, s?.audience, s?.level, templateName, s?.voice && `${s.voice} voice`].filter(Boolean).join(" · ");

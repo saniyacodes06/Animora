@@ -6,11 +6,12 @@ import { listTemplates, templateAssetUrl, type TemplateSummary } from "@/feature
 import { DEFAULT_TEMPLATE, useAnimoraApi } from "@/lib/animora-api";
 import { MicButton, speechLang } from "./MicButton";
 import { PasteScript } from "./PasteScript";
+import { VoicePicker } from "./VoicePicker";
 import { ArrowIcon, Card, DuoHeading, ErrorNote, FieldLabel, SelectField, Spinner } from "./ui";
 
 const MAX = 2000;
 const EXAMPLES = ["How does RAG work?", "Why is the sky blue?", "What is compound interest?"];
-const LANGUAGES = ["English", "Hindi", "Marathi"] as const;
+const LANGUAGES = ["English", "Hindi", "Hinglish", "Marathi"] as const;
 const LENGTHS = ["60 seconds", "90 seconds", "3 minutes"] as const;
 const AUDIENCES = ["Everyone", "Students", "Professionals"] as const;
 const LEVELS = ["Beginner", "Intermediate", "Expert"] as const;
@@ -37,6 +38,7 @@ export function NewVideo() {
   const [audience, setAudience] = useState<string>("Everyone");
   const [level, setLevel] = useState<string>("Beginner");
   const [templateId, setTemplateId] = useState<string>(DEFAULT_TEMPLATE);
+  const [voice, setVoice] = useState("");
   const [templates, setTemplates] = useState<TemplateSummary[] | null>(null);
   const [starting, setStarting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -46,11 +48,12 @@ export function NewVideo() {
   const [file, setFile] = useState<File | null>(null);
   const [url, setUrl] = useState("");
   const style = templates?.find((t) => t.id === templateId)?.name;
+  const fetchTemplates = () => listTemplates().then(setTemplates, () => setTemplates([]));
   const loadTemplates = () => {
-    setTemplates(null);
-    listTemplates().then(setTemplates, () => setTemplates([]));
+    setTemplates(null); // spinner while retrying
+    fetchTemplates();
   };
-  useEffect(loadTemplates, []);
+  useEffect(() => void fetchTemplates(), []);
 
   /** An empty project with these settings, opened in the Studio where the chat starts the script. */
   async function startInChat() {
@@ -60,7 +63,7 @@ export function NewVideo() {
       const project = await api.createProject({
         title: idea.trim() ? titleFrom(idea) : "Untitled video",
         topic: "",
-        settings: { language, length, audience, level, animationStyle: style, templateId },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
       });
       router.push(`/videos/${project.id}`);
     } catch (err) {
@@ -82,7 +85,7 @@ export function NewVideo() {
         title: "Untitled video",
         topic: idea.trim(),
         sourceMode: "document",
-        settings: { language, length, audience, level, animationStyle: style, templateId },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
       });
       projectId = String(project.id);
       if (docKind === "pdf") await api.attachPdf(projectId, file!);
@@ -109,7 +112,7 @@ export function NewVideo() {
       const project = await api.createProject({
         title: titleFrom(idea),
         topic: idea.trim(),
-        settings: { language, length, audience, level, animationStyle: style, templateId },
+        settings: { language, length, audience, level, animationStyle: style, templateId, voice },
       });
       router.push(`/videos/${project.id}?generate=1`);
     } catch (err) {
@@ -153,7 +156,7 @@ export function NewVideo() {
               url={url} onUrl={(u) => { setUrl(u); setError(null); }}
               focus={idea} onFocus={(f) => setIdea(f.slice(0, MAX))} error={error} />
           ) : source === "script" ? (
-            <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId }} onLanguage={setLanguage} />
+            <PasteScript settings={{ language, length, audience, level, animationStyle: style, templateId, voice }} onLanguage={setLanguage} />
           ) : (
           <>
           <label htmlFor="idea" className="text-sm text-muted-strong">
@@ -207,6 +210,7 @@ export function NewVideo() {
             <SelectField label="Audience" options={AUDIENCES} value={audience} onChange={(e) => setAudience(e.target.value)} />
             <SelectField label="Level" options={LEVELS} value={level} onChange={(e) => setLevel(e.target.value)} />
           </div>
+          <VoicePicker value={voice} language={language} onChange={setVoice} />
           <FieldLabel>Template</FieldLabel>
           <div role="radiogroup" aria-label="Template" className="grid gap-2.5 sm:grid-cols-2">
             {templates === null && <Spinner />}
@@ -276,7 +280,7 @@ export function NewVideo() {
       </form>
 
       {/* How it works */}
-      <section className="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-4">
+      <section className="grid grid-cols-[repeat(auto-fit,minmax(min(240px,100%),1fr))] gap-4">
         {STEPS.map((s) => (
           <div key={s.n} className="flex flex-col gap-2.5 rounded-3xl bg-brand p-6 text-on-brand">
             <span className="font-extrabold tracking-tight text-[28px] leading-none">{s.n}</span>

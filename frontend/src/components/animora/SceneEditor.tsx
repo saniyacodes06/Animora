@@ -71,7 +71,7 @@ export function SceneEditor({
         <textarea value={narration} onChange={(e) => setNarration(e.target.value)}
           className="min-h-28 w-full resize-y rounded-xl border border-line-strong bg-paper p-3 text-base leading-[1.6] text-ink focus:outline-2 focus:outline-offset-1 focus:outline-brand" />
       </label>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(220px,100%),1fr))] gap-3">
         {fields.map((f) => (
           <label key={f.name} className="flex flex-col gap-1.5">
             <FieldLabel>

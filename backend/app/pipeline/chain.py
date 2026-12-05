@@ -40,7 +40,8 @@ LEVEL_HINTS = {
     "intermediate": "explain how it works, step by step",
     "advanced": "assume the basics; focus on mechanisms, trade-offs, limits and numbers",
 }
-LANGUAGE_NAMES = {"en": "English", "hi": "Hindi (Devanagari script)", "mr": "Marathi (Devanagari script)"}
+LANGUAGE_NAMES = {"en": "English", "hi": "Hindi (Devanagari script)", "mr": "Marathi (Devanagari script)",
+                  "hinglish": "Hinglish (everyday Hindi mixed with English, written in Roman letters)"}
 SCORE_TO_SHIP = 8
 MAX_FIX_CHARS = 2000  # one repaired beat; longer means the model looped
 SENTENCE = re.compile(r"[^.!?।]+[.!?।]*")

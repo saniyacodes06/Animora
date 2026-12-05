@@ -206,3 +206,16 @@ def test_cors_preflight_allows_project_write_methods():
     allowed = response.headers.get("access-control-allow-methods", "")
     assert "PATCH" in allowed
     assert "DELETE" in allowed
+
+
+def test_voice_is_chosen_at_creation_and_previewed_without_a_project(monkeypatch):
+    from app.services import narration
+    headers = auth_header(make_token(sub=f"user_{uuid.uuid4().hex}"))
+    created = client.post("/api/v1/projects", json={"title": "T", "topic": "x", "language": "hinglish", "voice": "Puck"},
+                          headers=headers).json()
+    assert created["voice"] == "Puck" and created["language"] == "hinglish"
+    spoken = []
+    monkeypatch.setattr(narration, "synthesize", lambda text, language, voice=None, **_: spoken.append((language, voice)) or b"mp3")
+    response = client.post("/api/v1/projects/voice/preview", json={"voice": "Kore", "language": "hinglish"}, headers=headers)
+    assert response.status_code == 200 and response.content == b"mp3"
+    assert spoken == [("hinglish", "Kore")]
