@@ -23,9 +23,8 @@ export function SiteHeader() {
           href="/new"
           className="flex items-center gap-2.5 text-ink no-underline"
         >
-          <span className="flex size-[34px] items-center justify-center rounded-[10px] bg-brand font-extrabold tracking-tight text-lg text-on-brand">
-            A
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element -- the app icon, already sized */}
+          <img src="/icon.png" alt="" width={34} height={34} className="size-[34px]" />
           <span className="text-[17px] font-bold tracking-[-0.01em] max-sm:hidden">
             Animora
           </span>
