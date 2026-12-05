@@ -8,8 +8,10 @@ import logging
 import urllib.error
 import urllib.request
 
+from app.core.config import get_settings
 from app.providers.llm.base import LLMInvalidOutputError, LLMRateLimitedError, LLMUnavailableError
 from app.providers.llm.gemini import _parse_json
+from app.services import limits
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +32,7 @@ class OpenRouterProvider:
         self.model = ""
         self.last_model_used = ""
         self.last_usage: dict[str, int] = {}
+        self.last_cost: float | None = None
 
     def generate_json(self, prompt: str, json_schema: dict, thinking: str | None = None, model: str = "") -> dict:
         body = {
@@ -37,6 +40,7 @@ class OpenRouterProvider:
             "messages": [{"role": "user", "content": prompt}],
             "response_format": {"type": "json_schema", "json_schema": {"name": "reply", "strict": False, "schema": json_schema}},
             "reasoning": {"effort": EFFORT.get(thinking or "low", "low")},
+            "usage": {"include": True},  # the reply then says what the call cost, in USD
         }
         request = urllib.request.Request(URL, data=json.dumps(body).encode(), method="POST", headers={
             "Authorization": f"Bearer {self._key}", "Content-Type": "application/json", "X-Title": "Animora"})
@@ -60,8 +64,21 @@ class OpenRouterProvider:
         thinking_tokens = (usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
         self.last_model_used = model  # the id we asked for, so MODEL_PRICES and logs match the config
         self.last_usage = {"input": usage.get("prompt_tokens") or 0,
-                           "output": (usage.get("completion_tokens") or 0) - thinking_tokens, "thinking": thinking_tokens}
+                           "output": (usage.get("completion_tokens") or 0) - thinking_tokens, "thinking": thinking_tokens,
+                           "cached": (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0}
+        self.last_cost = usage.get("cost")  # USD, as billed; None if OpenRouter didn't say
         return result
+
+
+def _cost(model: str, provider) -> float:
+    """What the last call cost in USD: OpenRouter's own figure, else MODEL_PRICES, else 0."""
+    cost = getattr(provider, "last_cost", None)
+    if cost is not None:
+        return float(cost)
+    price, tokens = get_settings().model_prices.get(model), provider.last_usage
+    if not price:
+        return 0.0
+    return (tokens.get("input", 0) * price[0] + (tokens.get("output", 0) + tokens.get("thinking", 0)) * price[1]) / 1e6
 
 
 class RoutedProvider:
@@ -70,8 +87,10 @@ class RoutedProvider:
 
     name = "routed"
 
-    def __init__(self, gemini, openrouter: OpenRouterProvider | None, default_models: list[str] | None = None):
+    def __init__(self, gemini, openrouter: OpenRouterProvider | None, default_models: list[str] | None = None,
+                 user_id=None):
         self.gemini = gemini
+        self.user_id = user_id  # whose daily AI budget paid calls count against
         self.openrouter = openrouter
         self.default_models = default_models or []  # STAGE_MODELS["default"]: calls that name no models
         self.model = gemini.model
@@ -100,13 +119,15 @@ class RoutedProvider:
             self._last = self.gemini
             return self.gemini.generate_json(prompt, json_schema, thinking=thinking, **({"models": models} if models else {}))
         error = None
+        paid_ok = self.openrouter is not None and not limits.over_budget(self.user_id)
         for model in models:
-            if is_openrouter_model(model) and self.openrouter is None:
-                continue
+            if is_openrouter_model(model) and not paid_ok:
+                continue  # no key, or today's AI budget is spent: the free models in the list answer
             target = self.openrouter if is_openrouter_model(model) else self.gemini
             try:
                 if target is self.openrouter:
                     result = self.openrouter.generate_json(prompt, json_schema, thinking, model=model)
+                    limits.record_spend(self.user_id, _cost(model, self.openrouter))
                 else:
                     result = self.gemini.generate_json(prompt, json_schema, thinking=thinking, models=[model])
                 self._last = target

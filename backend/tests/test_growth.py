@@ -47,13 +47,3 @@ def test_ideas_skip_what_was_made_and_dedupe():
     ideas = growth.next_topics(fake, made, "en")
     assert ideas == [{"topic": "What is an embedding?", "why": "next step"}]
     assert "How RAG works" in fake.prompts[0] and "Untitled video" not in fake.prompts[0]
-
-
-def test_rate_limit(monkeypatch):
-    monkeypatch.setattr(growth, "CALLS_PER_HOUR", 2)
-    monkeypatch.setattr(growth, "_calls", growth.defaultdict(growth.deque))
-    growth.check_rate("u1")
-    growth.check_rate("u1")
-    with pytest.raises(growth.GrowthRateLimited):
-        growth.check_rate("u1")
-    growth.check_rate("u2")  # per user

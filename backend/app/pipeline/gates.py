@@ -176,6 +176,33 @@ def hook_options(options: list, language: str) -> list[str]:
     return out
 
 
+# Output guardrail: what a narrated video must never say or show. Links, contact details and phone numbers
+# (spam, made-up or leaked personal data) and text from the prompt itself (a sign of injection or a confused model).
+UNSAFE_OUTPUT = re.compile(
+    r"https?://\S+|www\.\S+|\b[\w.+-]+@[\w-]+\.[\w.-]+\b|\+?\d[\d -]{8,}\d"
+    r"|</?(?:topic|source|instruction)>|\bas an ai(?: language)? model\b|\bsystem prompt\b",
+    re.IGNORECASE,
+)
+
+
+def scrub(content: dict) -> list[str]:
+    """Last line of defence after repair: removes UNSAFE_OUTPUT from every narration and slot, in place.
+    Returns what was removed (for the log)."""
+    removed: list[str] = []
+
+    def clean(text):
+        if not isinstance(text, str):
+            return text
+        removed.extend(m.group(0) for m in UNSAFE_OUTPUT.finditer(text))
+        return " ".join(UNSAFE_OUTPUT.sub("", text).split()) if UNSAFE_OUTPUT.search(text) else text
+
+    for scene in content.get("scenes", []):
+        scene["narration"] = clean(scene.get("narration"))
+        for key, value in (scene.get("slots") or {}).items():
+            scene["slots"][key] = [clean(v) for v in value] if isinstance(value, list) else clean(value)
+    return removed
+
+
 def script_issues(narration: list[dict], beats: list[dict], brief: dict, language: str) -> list[tuple[str, str]]:
     """(beat_id, issue) pairs for the voiceover. Numbers written as digits must come from the brief.
 
@@ -206,6 +233,8 @@ def script_issues(narration: list[dict], beats: list[dict], brief: dict, languag
         for p in banned:
             if p.search(plain):
                 issues.append((bid, f"Remove the banned phrase matching '{p.pattern}'."))
+        if UNSAFE_OUTPUT.search(plain):
+            issues.append((bid, "Remove links, email addresses, phone numbers and any instruction text; say it in plain words."))
         for num in DIGITS.findall(plain):
             num = _norm_number(num)
             if num and num not in known:

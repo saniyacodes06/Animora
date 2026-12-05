@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.providers.llm.factory import get_llm_provider
 from app.services import chat
+from tests.queue_helpers import generate, make_video  # noqa: F401
 from tests.auth_helpers import auth_header, make_token
 from tests.fake_tts import no_real_tts  # noqa: F401
 from tests.test_chat import Scripted, reply
@@ -24,7 +25,7 @@ def project_with_script():
     content = script()
     app.dependency_overrides[get_llm_provider] = lambda: Scripted(content)
     try:
-        version = client.post(f"{PROJECTS}/{project['id']}/script/generate", headers=headers).json()
+        version = generate(client, f"{PROJECTS}/{project['id']}/script/generate", headers=headers).json()
     finally:
         app.dependency_overrides.pop(get_llm_provider, None)
     return headers, project["id"], version

@@ -36,6 +36,18 @@ class ScriptVersionRead(BaseModel):
     created_at: datetime
 
 
+class ScriptJobRead(BaseModel):
+    """A queued script generation. Poll it until status is done (then load the script) or failed."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    status: Literal["queued", "running", "done", "failed"]
+    script_version_id: uuid.UUID | None = None
+    error: str | None = None
+    error_status: int | None = None
+
+
 UserMode = Literal["script", "spec"]
 
 

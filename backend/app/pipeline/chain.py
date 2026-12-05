@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+from datetime import timedelta
 from pathlib import Path
 
 from app.core.config import get_settings
@@ -50,6 +51,11 @@ _str = {"type": "string"}
 RESEARCH_SCHEMA = {
     "type": "object",
     "properties": {
+        # Input guardrail, decided first and in the same call (no extra cost): see research.txt.
+        "safety": {"type": "object", "properties": {
+            "allowed": {"type": "boolean"},
+            "reason": {"type": "string", "description": "If not allowed: one short sentence for the user"},
+        }, "required": ["allowed"]},
         "core_idea": _str,
         "why_it_matters": _str,
         "topic_term": {"type": "object", "properties": {
@@ -68,7 +74,8 @@ RESEARCH_SCHEMA = {
         "terms": {"type": "array", "items": {"type": "object", "properties": {"term": _str, "plain_definition": _str}}},
         "drawable": {"type": "array", "items": _str},
     },
-    "required": ["core_idea", "why_it_matters", "topic_term", "key_facts", "misconceptions", "mechanism_steps", "terms"],
+    "required": ["safety", "core_idea", "why_it_matters", "topic_term", "key_facts", "misconceptions", "mechanism_steps",
+                 "terms"],
 }
 CRITIC_SCHEMA = {
     "type": "object",
@@ -221,10 +228,15 @@ def _merge(items: list[dict], fixes: list[dict], key: str) -> list[dict]:
     return list(by_id.values())
 
 
+class TopicRefused(ValueError):
+    """The research step judged the topic unsafe to explain (see the safety rules in research.txt)."""
+
+
 class Chain:
     def __init__(self, provider: LLMProvider, project, template: Template, run_dir: Path,
-                 stage_models: dict[str, list[str]] | None = None):
+                 stage_models: dict[str, list[str]] | None = None, cache=None):
         self.provider = provider
+        self.cache = cache  # app.services.cache in the app; None in tests and model comparisons
         # Per-stage model lists: the argument (model comparisons) or STAGE_MODELS.
         self.stage_models = get_settings().stage_models if stage_models is None else stage_models
         self.usage: list[dict] = []
@@ -252,18 +264,39 @@ class Chain:
         self.flow_types = tuple(self.flow_prefix)
         self.compare_types = tuple(t for t in scenes if t == "compare")
 
-    def ask(self, stage: str, prompt: str, schema: dict, thinking: str = "low") -> dict:
+    def ask(self, stage: str, prompt: str, schema: dict, thinking: str = "low", cache_days: int = 0) -> dict:
+        """One AI call. With cache_days (and a cache), the reply to this exact prompt is reused for that long."""
         generation_log.save(self.run_dir, f"{stage}-prompt.txt", prompt)
+        models = self.stage_models.get(stage_key(stage))
+        key = self.cache.key_of(stage, models, prompt) if self.cache and cache_days else None
+        if key and (hit := self._cached(key)) is not None:
+            logger.info("Chain %s: reused a cached reply", stage)
+            generation_log.save(self.run_dir, f"{stage}-reply.json", hit)
+            self.timings[stage] = "cached"
+            self.usage.append({"stage": stage, "setting": stage_key(stage), "model": "cache", "seconds": 0,
+                               "tokens": {}, "cost_usd": 0.0})
+            return hit
         started = time.monotonic()
         self.calls += 1
-        models = self.stage_models.get(stage_key(stage))
         reply = self.provider.generate_json(prompt, schema, thinking=thinking, **({"models": models} if models else {}))
         took = time.monotonic() - started
         self.timings[stage] = round(took, 1)
         logger.info("Chain %s: %s replied in %.1fs", stage, self.provider.last_model_used, took)
         generation_log.save(self.run_dir, f"{stage}-reply.json", reply)
         self._log_usage(stage, took)
+        if key:
+            try:
+                self.cache.put(key, reply, timedelta(days=cache_days))
+            except Exception:
+                logger.warning("Couldn't save %s to the cache", stage, exc_info=True)
         return reply
+
+    def _cached(self, key: str) -> dict | None:
+        try:
+            return self.cache.get(key)
+        except Exception:  # a cache that is down only costs the call
+            logger.warning("Cache read failed", exc_info=True)
+            return None
 
     def _log_usage(self, stage: str, seconds: float) -> None:
         """Tokens, cost and seconds per stage, into usage.json in the generation folder."""
@@ -295,7 +328,12 @@ class Chain:
     def research(self) -> dict:
         prompt = _fill("research", preamble=self.preamble, topic=self.project.topic.strip(),
                        source=source_block(self.project))
-        return gates.clean_brief(self.ask("1-research", prompt, RESEARCH_SCHEMA, thinking="low"))
+        # Same topic, settings and source: same facts. A regenerate reuses them for a week (skips ~10 s and a call).
+        brief = self.ask("1-research", prompt, RESEARCH_SCHEMA, thinking="low", cache_days=7)
+        safety = brief.get("safety") or {}
+        if safety.get("allowed") is False:
+            raise TopicRefused(safety.get("reason") or "This topic can't be made into a video.")
+        return gates.clean_brief(brief)
 
     def story(self, brief: dict) -> dict:
         t, rules = self.template, self.template.manifest.rules
@@ -562,6 +600,6 @@ class Chain:
 
 
 def run_chain(provider: LLMProvider, project, template: Template, run_dir: Path,
-              stage_models: dict[str, list[str]] | None = None) -> dict:
+              stage_models: dict[str, list[str]] | None = None, cache=None) -> dict:
     """Returns the raw script (title + scenes) for validate_script()."""
-    return Chain(provider, project, template, run_dir, stage_models).run()
+    return Chain(provider, project, template, run_dir, stage_models, cache).run()

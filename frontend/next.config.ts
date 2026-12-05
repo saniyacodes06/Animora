@@ -1,6 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  output: "standalone", // a self-contained server for the Docker image (frontend/Dockerfile)
   // The first UI's URLs, kept working.
   async redirects() {
     return [

@@ -83,6 +83,14 @@ export type Project = {
   updated_at?: string;
 };
 
+export type ScriptJob = {
+  id: string;
+  status: "queued" | "running" | "done" | "failed";
+  script_version_id: string | null;
+  error: string | null;
+  error_status: number | null;
+};
+
 export type ScriptVersion = {
   id: string | number;
   version?: number;
@@ -304,9 +312,7 @@ export function useAnimoraApi() {
         request<VideoJob>(`/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}`),
       /** The MP4 as an object URL: a plain <video src> can't send the auth header. */
       videoFile: async (id: string, jobId: string) => {
-        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/file`, {
-          cache: "no-store",
-        });
+        const res = await authFetch(`${API_BASE}/api/v1/projects/${encodeURIComponent(id)}/videos/${encodeURIComponent(jobId)}/file`);
         if (!res.ok) throw new ApiError(res.status, "Couldn't load the video.");
         return URL.createObjectURL(await res.blob());
       },
@@ -378,8 +384,19 @@ export function useAnimoraApi() {
         }),
       undo: (id: string) => request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/undo`, { method: "POST" }),
       redo: (id: string) => request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/redo`, { method: "POST" }),
-      generateScript: (id: string) =>
-        request<ScriptVersion>(`/projects/${encodeURIComponent(id)}/script/generate`, { method: "POST" }),
+      /** Queues the AI script, then waits for the worker to write it (about a minute) and returns it. */
+      generateScript: async (id: string) => {
+        const base = `/projects/${encodeURIComponent(id)}/script`;
+        let job = await request<ScriptJob>(`${base}/generate`, { method: "POST" });
+        const giveUp = Date.now() + 6 * 60_000;
+        while (job.status === "queued" || job.status === "running") {
+          if (Date.now() > giveUp) throw new ApiError(504, "Writing the script is taking too long. Please try again.");
+          await new Promise((r) => setTimeout(r, 2000));
+          job = await request<ScriptJob>(`${base}/jobs/${encodeURIComponent(job.id)}`);
+        }
+        if (job.status === "failed") throw new ApiError(job.error_status ?? 500, job.error ?? "Couldn't write the script.");
+        return request<ScriptVersion>(base);
+      },
       /** Latest script, or null when the project has none yet. */
       getScript: async (id: string) => {
         try {

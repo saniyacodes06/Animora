@@ -8,11 +8,11 @@ from app.db.session import get_db
 from app.models.user import User
 from app.providers.llm.base import LLMError, LLMProvider
 from app.providers.llm.factory import get_llm_provider
-from app.schemas.script import (PolishSuggestion, SceneEdit,
+from app.schemas.script import (PolishSuggestion, SceneEdit, ScriptJobRead,
                                 ScriptVersionRead, UserText, UserTextCheck)
 from app.services import projects as project_service
 from app.services import scripts as script_service
-from app.services import chat, generation_log, template_scripts, user_scripts
+from app.services import chat, generation_log, script_jobs, template_scripts, user_scripts
 from app.video_templates import ScriptValidationError
 
 router = APIRouter(prefix="/projects/{project_id}/script", tags=["scripts"])
@@ -25,26 +25,28 @@ def _owned_project(db: Session, user: User, project_id: uuid.UUID):
     return project
 
 
-@router.post("/generate", response_model=ScriptVersionRead, status_code=status.HTTP_201_CREATED)
+@router.post("/generate", response_model=ScriptJobRead, status_code=status.HTTP_202_ACCEPTED)
 def generate(
     project_id: uuid.UUID,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-    provider: LLMProvider = Depends(get_llm_provider),
 ):
-    project = _owned_project(db, user, project_id)
-    try:
-        if project.template_id:
-            return template_scripts.generate_template_script(db, provider, project)
-        return script_service.generate_script(db, provider, project)
-    except script_service.MissingTopicError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except template_scripts.UnknownTemplateError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
-    except ScriptValidationError as exc:
-        raise HTTPException(status_code=502, detail="The AI script did not fit the template. Please try again.") from exc
-    except LLMError as exc:
-        raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+    """Queues the AI script; the worker writes it (about a minute). Poll GET /jobs/{job_id}."""
+    return script_jobs.create(db, _owned_project(db, user, project_id))
+
+
+@router.get("/jobs/{job_id}", response_model=ScriptJobRead)
+def get_job(
+    project_id: uuid.UUID,
+    job_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    _owned_project(db, user, project_id)
+    job = script_jobs.get(db, project_id, job_id)
+    if job is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Job not found")
+    return job
 
 
 @router.get("", response_model=ScriptVersionRead)

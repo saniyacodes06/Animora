@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     # USD per million tokens, [input, output] (thinking counts as output), for the cost in usage.json.
     # e.g. MODEL_PRICES='{"gemini-3.8-flash": [0.3, 2.5]}'. A model not listed gets no cost.
     model_prices: dict[str, list[float]] = {}  # client-side limit per model (free tier: 5); 0 turns it off
+    # Spending cap for paid AI (OpenRouter). Past it, paid models are skipped and free Gemini answers.
+    sentry_dsn: str = ""  # error tracking; empty turns it off
+    daily_ai_budget_usd: float = 1.0  # all users together, per rolling 24 hours
+    user_daily_ai_budget_usd: float = 0.2  # one user, per rolling 24 hours (about 30 scripts on Luna)
     # Spoken words per second for each TTS voice (not per language: a new voice needs its own number).
     # Measured with scripts/measure_speech_rate.py: the median of words / clip seconds over real clips.
     # Override with SPEECH_RATES='{"<voice>": 2.6}' after re-measuring.

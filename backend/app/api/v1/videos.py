@@ -1,7 +1,8 @@
 import uuid
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi import Response
+from fastapi.responses import FileResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -10,7 +11,7 @@ from app.models.user import User
 from app.schemas.video import VideoJobRead
 from app.services import projects as project_service
 from app.services import scripts as script_service
-from app.services import storage
+from app.services import limits, storage
 from app.services import videos as video_service
 
 router = APIRouter(prefix="/projects/{project_id}/videos", tags=["videos"])
@@ -44,7 +45,6 @@ def list_videos(
 @router.post("", response_model=VideoJobRead, status_code=status.HTTP_202_ACCEPTED)
 def create_video(
     project_id: uuid.UUID,
-    background_tasks: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -52,9 +52,8 @@ def create_video(
     script = script_service.latest_script(db, project_id)
     if script is None:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Generate a script first")
-    job = video_service.create_video_job(db, project, script)
-    background_tasks.add_task(video_service.run_video_job, job.id)
-    return job
+    limits.hit(db, user.id, "render")
+    return video_service.create_video_job(db, project, script)  # the worker renders it (app/worker.py)
 
 
 @router.get("/{job_id}", response_model=VideoJobRead)
@@ -77,9 +76,12 @@ def download_video(
     job = _owned_job(db, user, project_id, job_id)
     if job.status != "done" or not job.output_path:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Video is not ready")
-    # shortcut: the whole MP4 is read into memory; stream it or use signed URLs once videos get long.
-    return Response(
-        content=storage.read_video(job.output_path),
-        media_type="video/mp4",
-        headers={"Content-Disposition": f'attachment; filename="{job.id}.mp4"'},
-    )
+    # A finished video never changes: the browser may keep it (private: it is this user's).
+    headers = {"Content-Disposition": f'attachment; filename="{job.id}.mp4"',
+               "Cache-Control": "private, max-age=31536000, immutable"}
+    if not job.output_path.startswith("gs://"):
+        return FileResponse(job.output_path, media_type="video/mp4", headers=headers)  # streamed, with range requests
+    url = storage.signed_url(job.output_path)
+    if url:
+        return RedirectResponse(url, status_code=status.HTTP_307_TEMPORARY_REDIRECT)
+    return Response(content=storage.read_video(job.output_path), media_type="video/mp4", headers=headers)

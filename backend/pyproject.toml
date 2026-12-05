@@ -16,6 +16,7 @@ dependencies = [
     "google-cloud-storage>=2.18",
     "google-cloud-texttospeech>=2.21",
     "pypdf>=5",
+    "sentry-sdk[fastapi]>=2.0",
 ]
 
 [project.optional-dependencies]

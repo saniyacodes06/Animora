@@ -50,16 +50,6 @@ def remove_project_media(db: Session, project_id: uuid.UUID) -> None:
             storage.delete_video(job.output_path)
 
 
-def fail_interrupted_jobs(db: Session) -> int:
-    """Jobs still queued or rendering at startup were cut off by a restart. Mark them failed so they don't look busy forever."""
-    jobs = db.execute(select(VideoJob).where(VideoJob.status.in_(["queued", "rendering"]))).scalars().all()
-    for job in jobs:
-        job.status = "failed"
-        job.error = "Interrupted by a server restart. Please make the video again."
-    db.commit()
-    return len(jobs)
-
-
 def get_video_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> VideoJob | None:
     return db.execute(
         select(VideoJob).where(VideoJob.id == job_id, VideoJob.project_id == project_id)
@@ -67,7 +57,7 @@ def get_video_job(db: Session, project_id: uuid.UUID, job_id: uuid.UUID) -> Vide
 
 
 def run_video_job(job_id: uuid.UUID) -> None:
-    """Runs in the background after the API responds. Opens its own session, since the request's is closed."""
+    """Renders one job the worker claimed (app/worker.py). Every failure is stored on the job."""
     db = SessionLocal()
     try:
         job = db.get(VideoJob, job_id)

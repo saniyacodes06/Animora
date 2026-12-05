@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import re
-import time
-from collections import defaultdict, deque
 
 from app.pipeline.chain import LANGUAGE_NAMES, _fill
 from app.providers.llm.base import LLMProvider
@@ -12,24 +10,6 @@ from app.providers.llm.base import LLMProvider
 PLATFORMS = ("youtube", "instagram", "linkedin")
 MAX_HASHTAGS = 6
 MAX_IDEAS = 6
-CALLS_PER_HOUR = 30
-
-# ponytail: in-process limit, resets on restart and is per worker; move to the database with more than one server.
-_calls: dict[str, deque] = defaultdict(deque)
-
-
-class GrowthRateLimited(Exception):
-    pass
-
-
-def check_rate(user_id) -> None:
-    now, calls = time.monotonic(), _calls[str(user_id)]
-    while calls and now - calls[0] > 3600:
-        calls.popleft()
-    if len(calls) >= CALLS_PER_HOUR:
-        raise GrowthRateLimited(f"That's {CALLS_PER_HOUR} requests this hour. Please wait a little.")
-    calls.append(now)
-
 SOCIAL_SCHEMA = {
     "type": "object",
     "properties": {"posts": {"type": "array", "items": {"type": "object", "properties": {

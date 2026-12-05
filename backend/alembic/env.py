@@ -23,6 +23,9 @@ import app.models.script_version  # noqa: F401  (registers the script_versions t
 import app.models.user  # noqa: F401  (registers the users table on Base.metadata)
 import app.models.video_job  # noqa: F401  (registers the video_jobs table)
 import app.models.chat_message  # noqa: F401  (registers the chat_messages table)
+import app.models.script_job  # noqa: F401  (registers the script_jobs table)
+import app.models.usage_event  # noqa: F401  (registers the usage_events table)
+import app.models.cache_entry  # noqa: F401  (registers the cache_entries table)
 
 # Import model modules here so their tables register on Base.metadata.
 target_metadata = Base.metadata

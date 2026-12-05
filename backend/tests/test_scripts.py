@@ -11,6 +11,7 @@ from app.providers.llm.base import (
 )
 from app.providers.llm.factory import get_llm_provider
 from app.schemas.script import GeneratedScript, ScriptSection
+from tests import queue_helpers
 from tests.auth_helpers import auth_header, make_token
 
 client = TestClient(app)
@@ -65,7 +66,7 @@ def make_project(headers, **overrides):
 
 
 def generate(project_id, headers):
-    return client.post(f"{PROJECTS}/{project_id}/script/generate", headers=headers)
+    return queue_helpers.generate(client, f"{PROJECTS}/{project_id}/script/generate", headers=headers)
 
 
 # --- happy path and versions ------------------------------------------------
@@ -147,7 +148,7 @@ def test_generate_without_topic_returns_422_and_does_not_call_ai(provider):
 
 
 def test_generate_requires_sign_in(provider):
-    response = client.post(f"{PROJECTS}/{uuid.uuid4()}/script/generate")
+    response = queue_helpers.generate(client, f"{PROJECTS}/{uuid.uuid4()}/script/generate")
 
     assert response.status_code == 401
 

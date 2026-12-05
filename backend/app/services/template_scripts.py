@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.core.config import get_settings
 from app.models.project import Project
 from app.models.script_version import ScriptVersion
+from app.pipeline import gates
 from app.pipeline.chain import (
     AUDIENCE_HINTS,
     LEVEL_HINTS,
@@ -18,7 +19,7 @@ from app.pipeline.chain import (
     run_chain,
 )
 from app.providers.llm.base import LLMProvider
-from app.services import generation_log, script_edits, user_scripts
+from app.services import cache, generation_log, script_edits, user_scripts
 from app.video_templates import ScriptValidationError, build_prompt, build_response_schema, registry, validate_script
 
 logger = logging.getLogger(__name__)
@@ -93,10 +94,13 @@ def generate_template_script(db: Session, provider: LLMProvider, project: Projec
     })
     logger.info("Generating script for project %s with %s (%s pipeline), saving to %s", project.id, template.id, pipeline, run_dir)
 
-    raw = run_chain(provider, project, template, run_dir) if pipeline == "chain" else _single_prompt(provider, project, template, run_dir)
+    raw = run_chain(provider, project, template, run_dir, cache=cache) if pipeline == "chain" else _single_prompt(provider, project, template, run_dir)
     clean, warnings = validate_script(template, raw)
     if warnings:
         logger.info("Script warnings: %s", warnings)
+    removed = gates.scrub(clean)  # output guardrail: anything the repair step left in
+    if removed:
+        logger.warning("Removed from the AI script: %s", removed)
     generation_log.save(run_dir, "script.json", clean)
     return save_version(db, project, clean, provider.last_model_used, "ai")
 

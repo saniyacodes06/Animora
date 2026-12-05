@@ -13,7 +13,7 @@ from app.providers.llm.factory import get_llm_provider
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.project import MAX_PRONUNCIATIONS, Pronunciation, ProjectCreate, ProjectRead, ProjectUpdate, Voice
-from app.services import growth, narration, pronunciation_list, sources
+from app.services import growth, limits, narration, pronunciation_list, sources
 from app.services import projects as project_service
 from app.services import scripts as script_service
 from app.video_templates import registry
@@ -153,6 +153,7 @@ def preview_voice(
 ) -> Response:
     """A voice saying one fixed line in the project's language (cached, so each voice costs one call, once)."""
     project = _get_owned_project(db, user, project_id)
+    limits.hit(db, user.id, "voice_preview")
     text = narration.PREVIEW_TEXT[project.language]
     try:
         audio = narration.synthesize(text, project.language, voice=data.voice)
@@ -207,13 +208,15 @@ async def attach_pdf(
     db: Session = Depends(get_db),
 ):
     """Send the PDF itself as the request body (Content-Type: application/pdf)."""
-    project = _get_owned_project(db, user, project_id)
+    # async only to read the body; database work and parsing go to the threadpool, off the event loop.
+    project = await run_in_threadpool(_get_owned_project, db, user, project_id)
+    await run_in_threadpool(limits.hit, db, user.id, "source")
     data = await _read_limited(request, sources.MAX_PDF_BYTES)
     try:
         title, text = await run_in_threadpool(sources.pdf_text, data, filename)
     except sources.SourceError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return _attach_source(db, project, title, filename, text)
+    return await run_in_threadpool(_attach_source, db, project, title, filename, text)
 
 
 @router.put("/{project_id}/source/url", response_model=SourceRead)
@@ -224,6 +227,7 @@ def attach_url(
     db: Session = Depends(get_db),
 ):
     project = _get_owned_project(db, user, project_id)
+    limits.hit(db, user.id, "source")
     try:
         title, text = sources.url_text(data.url)
     except sources.SourceError as exc:
@@ -258,12 +262,10 @@ class TopicIdea(BaseModel):
     why: str
 
 
-def _growth_call(user: User, call):
+def _growth_call(db: Session, user: User, call):
+    limits.hit(db, user.id, "growth")
     try:
-        growth.check_rate(user.id)
         return call()
-    except growth.GrowthRateLimited as exc:
-        raise HTTPException(status_code=429, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except LLMError as exc:
@@ -279,7 +281,7 @@ def topic_ideas(
 ):
     """What to make next, built on the user's past videos."""
     projects = project_service.list_projects(db, user.id)
-    return _growth_call(user, lambda: growth.next_topics(provider, projects, language))
+    return _growth_call(db, user, lambda: growth.next_topics(provider, projects, language))
 
 
 @router.post("/{project_id}/social", response_model=list[SocialPost])
@@ -294,4 +296,4 @@ def social_posts(
     script = script_service.latest_script(db, project.id)
     if script is None or not isinstance(script.content, dict):
         raise HTTPException(status_code=422, detail="Write the script first.")
-    return _growth_call(user, lambda: growth.social_posts(provider, project, script.content))
+    return _growth_call(db, user, lambda: growth.social_posts(provider, project, script.content))

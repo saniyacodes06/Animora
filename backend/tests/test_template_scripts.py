@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.providers.llm.factory import get_llm_provider
+from tests.queue_helpers import generate, make_video  # noqa: F401
 from tests.auth_helpers import auth_header, make_token
 from tests.fake_tts import no_real_tts  # noqa: F401  (autouse-style fixture: stops real TTS calls)
 
@@ -46,7 +47,7 @@ def test_template_project_generates_validated_script():
     fake = FakeJsonProvider([valid_reply()])
     app.dependency_overrides[get_llm_provider] = lambda: fake
     try:
-        response = client.post(f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
+        response = generate(client, f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
     finally:
         app.dependency_overrides.pop(get_llm_provider, None)
     assert response.status_code == 201
@@ -56,11 +57,11 @@ def test_template_project_generates_validated_script():
 
 def test_bad_template_reply_is_retried_once_with_the_problems():
     headers = auth_header(make_token(sub=f"user_{uuid.uuid4().hex}"))
-    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work"}, headers=headers).json()
+    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work", "template_id": "template1"}, headers=headers).json()
     fake = FakeJsonProvider([{"title": "Vaccines", "scenes": []}, valid_reply()])
     app.dependency_overrides[get_llm_provider] = lambda: fake
     try:
-        response = client.post(f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
+        response = generate(client, f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
     finally:
         app.dependency_overrides.pop(get_llm_provider, None)
     assert response.status_code == 201
@@ -70,11 +71,11 @@ def test_bad_template_reply_is_retried_once_with_the_problems():
 
 def test_two_bad_replies_return_502_and_save_nothing():
     headers = auth_header(make_token(sub=f"user_{uuid.uuid4().hex}"))
-    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work"}, headers=headers).json()
+    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work", "template_id": "template1"}, headers=headers).json()
     fake = FakeJsonProvider([{"scenes": []}, {"scenes": []}])
     app.dependency_overrides[get_llm_provider] = lambda: fake
     try:
-        response = client.post(f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
+        response = generate(client, f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
         assert response.status_code == 502
         assert client.get(f"{PROJECTS}/{project['id']}/script", headers=headers).status_code == 404
     finally:
@@ -94,14 +95,14 @@ def test_video_for_template_script_renders_with_remotion(monkeypatch, tmp_path, 
     from app.core.config import get_settings
     get_settings.cache_clear()
     headers = auth_header(make_token(sub=f"user_{uuid.uuid4().hex}"))
-    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work"}, headers=headers).json()
+    project = client.post(PROJECTS, json={"title": "Vaccines", "topic": "How vaccines work", "template_id": "template1"}, headers=headers).json()
     fake = FakeJsonProvider([valid_reply()])
     app.dependency_overrides[get_llm_provider] = lambda: fake
     try:
-        client.post(f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
+        generate(client, f"{PROJECTS}/{project['id']}/script/generate", headers=headers)
     finally:
         app.dependency_overrides.pop(get_llm_provider, None)
-    job = client.post(f"{PROJECTS}/{project['id']}/videos", headers=headers).json()
+    job = make_video(client, f"{PROJECTS}/{project['id']}/videos", headers=headers).json()
     status = client.get(f"{PROJECTS}/{project['id']}/videos/{job['id']}", headers=headers).json()
     get_settings.cache_clear()
     assert status["status"] == "done", status["error"]

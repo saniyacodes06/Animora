@@ -1,7 +1,9 @@
 import uuid
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import func as sa_func
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
@@ -11,6 +13,7 @@ from app.models.script_version import ScriptVersion
 from app.models.video_job import VideoJob
 from app.services import storage
 from app.services import videos as video_service
+from tests.queue_helpers import generate, make_video  # noqa: F401
 from tests.auth_helpers import auth_header, make_token
 
 client = TestClient(app)
@@ -55,7 +58,7 @@ def project_with_script(headers) -> str:
 def test_create_without_script_is_rejected():
     headers = new_user_headers()
     project_id = client.post(PROJECTS, json=PROJECT, headers=headers).json()["id"]
-    response = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers)
+    response = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=headers)
     assert response.status_code == 409
 
 
@@ -63,7 +66,7 @@ def test_video_renders_in_background_and_downloads(media_dir):
     headers = new_user_headers()
     project_id = project_with_script(headers)
 
-    created = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers)
+    created = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=headers)
     assert created.status_code == 202
     job_id = created.json()["id"]
 
@@ -86,7 +89,7 @@ def test_failed_render_is_stored_on_the_job(media_dir, monkeypatch):
     headers = new_user_headers()
     project_id = project_with_script(headers)
 
-    job_id = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"]
+    job_id = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"]
     job = client.get(f"{PROJECTS}/{project_id}/videos/{job_id}", headers=headers).json()
     assert job["status"] == "failed"
     assert "renderer exploded" in job["error"]
@@ -98,7 +101,7 @@ def test_failed_render_is_stored_on_the_job(media_dir, monkeypatch):
 def test_other_user_cannot_see_or_download_a_video(media_dir):
     owner = new_user_headers()
     project_id = project_with_script(owner)
-    job_id = client.post(f"{PROJECTS}/{project_id}/videos", headers=owner).json()["id"]
+    job_id = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=owner).json()["id"]
 
     intruder = new_user_headers()
     assert client.get(f"{PROJECTS}/{project_id}/videos/{job_id}", headers=intruder).status_code == 404
@@ -108,7 +111,7 @@ def test_other_user_cannot_see_or_download_a_video(media_dir):
 def test_list_returns_the_projects_videos_only_to_owner(media_dir):
     owner = new_user_headers()
     project_id = project_with_script(owner)
-    job_id = client.post(f"{PROJECTS}/{project_id}/videos", headers=owner).json()["id"]
+    job_id = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=owner).json()["id"]
 
     listed = client.get(f"{PROJECTS}/{project_id}/videos", headers=owner)
     assert listed.status_code == 200
@@ -121,32 +124,37 @@ def test_list_returns_the_projects_videos_only_to_owner(media_dir):
 def test_deleting_project_removes_its_mp4_folders(media_dir):
     headers = new_user_headers()
     project_id = project_with_script(headers)
-    job_id = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"]
+    job_id = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"]
     assert (media_dir / job_id).exists()
 
     assert client.delete(f"{PROJECTS}/{project_id}", headers=headers).status_code == 204
     assert not (media_dir / job_id).exists()
 
 
-def test_restart_marks_unfinished_jobs_failed(media_dir):
+def test_a_job_whose_worker_died_is_taken_again_then_failed(media_dir):
+    from app.services import jobs
+
     headers = new_user_headers()
     project_id = project_with_script(headers)
-    job_id = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"]
-    done_status = client.get(f"{PROJECTS}/{project_id}/videos/{job_id}", headers=headers).json()["status"]
-    assert done_status == "done"
-
-    # Simulate a job cut off mid-render by a restart.
+    job_id = uuid.UUID(client.post(f"{PROJECTS}/{project_id}/videos", headers=headers).json()["id"])
     with SessionLocal() as db:
-        db.execute(
-            VideoJob.__table__.update().where(VideoJob.id == uuid.UUID(job_id)).values(status="rendering")
-        )
+        claimed = jobs.claim(db, VideoJob, "rendering")
+        assert claimed.id == job_id and claimed.attempts == 1
+        assert jobs.claim(db, VideoJob, "rendering") is None  # a live claim is not taken twice
+
+        # The worker died: its claim is older than the lease.
+        db.execute(VideoJob.__table__.update().where(VideoJob.id == job_id)
+                   .values(updated_at=sa_func.now() - jobs.LEASE - timedelta(minutes=1)))
         db.commit()
-        assert video_service.fail_interrupted_jobs(db) == 1
+        assert jobs.claim(db, VideoJob, "rendering").attempts == 2
+
+        db.execute(VideoJob.__table__.update().where(VideoJob.id == job_id)
+                   .values(updated_at=sa_func.now() - jobs.LEASE - timedelta(minutes=1)))
+        db.commit()
+        assert jobs.claim(db, VideoJob, "rendering") is None  # two tries used: failed, not retried forever
 
     job = client.get(f"{PROJECTS}/{project_id}/videos/{job_id}", headers=headers).json()
-    assert job["status"] == "failed"
-    assert "restart" in job["error"]
-
+    assert job["status"] == "failed" and "twice" in job["error"]
 
 class FakeBlob:
     store: dict = {}
@@ -177,7 +185,7 @@ def test_gcs_storage_uploads_serves_and_deletes(media_dir, monkeypatch):
     headers = new_user_headers()
     project_id = project_with_script(headers)
 
-    job = client.post(f"{PROJECTS}/{project_id}/videos", headers=headers).json()
+    job = make_video(client, f"{PROJECTS}/{project_id}/videos", headers=headers).json()
     status = client.get(f"{PROJECTS}/{project_id}/videos/{job['id']}", headers=headers).json()
     assert status["status"] == "done"
     assert len(FakeBlob.store) == 1

@@ -35,6 +35,12 @@ Run the API (port 8000):
 watchfiles --filter python "uvicorn app.main:app --port 8000" app  # restarts on code changes; uvicorn --reload hangs on Windows
 ```
 
+Run the worker in a second terminal. It writes AI scripts and renders videos; without it, "Generate" and "Make video" wait forever:
+
+```bash
+watchfiles --filter python "python -m app.worker" app
+```
+
 - Health check: `curl http://localhost:8000/api/v1/health`
 - Swagger UI: http://localhost:8000/docs
 
