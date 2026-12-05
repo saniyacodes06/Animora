@@ -37,5 +37,5 @@ RUN useradd --create-home app && mkdir -p /data/media && chown -R app /app /data
 USER app
 WORKDIR /app/backend
 EXPOSE 8000
-# The API. Several processes per container; the worker overrides this with `python -m app.worker`.
-CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${API_WORKERS:-2} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 30"]
+# The API (PORT is set by hosts like Render). Several processes per container; the worker overrides this with `python -m app.worker`.
+CMD ["sh", "-c", "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers ${API_WORKERS:-2} --proxy-headers --forwarded-allow-ips='*' --timeout-graceful-shutdown 30"]
